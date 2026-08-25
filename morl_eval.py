@@ -1,0 +1,343 @@
+import os
+import secrets
+from pathlib import Path
+
+import fire
+import mo_gymnasium as mo_gym
+import numpy as np
+import pandas as pd
+import torch
+from gymnasium.wrappers import RecordVideo
+from mo_gymnasium.wrappers import MORecordEpisodeStatistics
+from scipy.stats import spearmanr
+from tqdm import tqdm
+
+from morl_baselines.common.weights import equally_spaced_weights
+from morl_baselines.multi_policy.envelope.envelope import Envelope
+from morl_baselines.multi_policy.gpi_pd.gpi_pd import GPIPD
+
+from plot_utils import plot_mean_preferences
+
+
+def main(
+    algo: str,
+    seed: int = 0,
+    env_id: str = "minecart-v0",
+    num_eval_episodes: int = 10,
+    num_neurons: int = 256,
+    num_layers: int = 4,
+    checkpoint_pattern: str = None,
+    exp_note: str = "",
+    record_video: bool = False,
+    right_angled: bool = True,
+    mine_config: str = "mine_config.json",
+):
+    RENDER_DELAY = 0
+    NUM_EVAL_WEGHTS = 1000
+    right_angled = str(right_angled).lower() == "true"
+    net_arch = [int(num_neurons)] * int(num_layers)
+    if checkpoint_pattern:
+        checkpoint_files = sorted(Path("checkpoints").glob(f"{checkpoint_pattern}.tar"))
+    algo = (algo or "random").lower()
+    is_gpi = "gpi" in algo
+    is_env = "env" in algo
+    is_random = not (is_gpi or is_env)
+    kwargs = {}
+    if record_video:
+        kwargs["render_mode"] = "rgb_array"
+    if mine_config and "minecart" in env_id.lower():
+        kwargs["config"] = mine_config
+
+    env = mo_gym.make(env_id, **kwargs)
+    env = MORecordEpisodeStatistics(env, gamma=0.98)
+    if record_video:
+        video_dir = f"./videos/{env_id}/{algo}_{exp_note}"
+        os.makedirs(video_dir, exist_ok=True)
+
+        env = RecordVideo(
+            env,
+            video_folder=video_dir,
+            episode_trigger=lambda ep: True,
+            #  episode_trigger=lambda e: e % 1000 == 0
+        )
+
+    obs, info = env.reset()
+    done = False
+    envelope = True
+    # base_env = get_base_env(env.env)
+    num_obj = env.unwrapped.reward_dim
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    agent = None
+    checkpoint = None
+    config = {}
+
+    seed_metrics = []
+    seed_weights = []
+    seed_returns = []
+
+    for checkpoint_file in tqdm(
+        checkpoint_files, desc="Checkpoints", unit="checkpoint"
+    ):
+        checkpoint_name = (
+            checkpoint_file.stem if checkpoint_file is not None else "random"
+        )
+
+        print(f"\nEvaluating checkpoint: {checkpoint_name}")
+
+        checkpoint_location = str(checkpoint_file)
+        checkpoint = torch.load(checkpoint_location, map_location=device)
+        config = checkpoint.get("config", {})
+        training_seed = checkpoint.get("seed", seed)
+        if is_env:
+            net_arch = config.get("net_arch", net_arch)
+            envelope = config.get("envelope", envelope)
+            agent = Envelope(
+                env,
+                net_arch=net_arch,
+                envelope=envelope,
+                log=False,
+                device=device,
+            )
+        elif is_gpi:
+            net_arch = config.get("net_arch", net_arch)
+            num_nets = config.get("num_nets", 2)
+            gpi_pd = config.get("gpi_pd", False)
+            use_gpi = config.get("use_gpi", True)
+            per = config.get("per", gpi_pd)
+            # layer_norm = config.get("layer_norm", layer_norm)
+            # drop_rate = config.get("drop_rate", drop_rate)
+            agent = GPIPD(
+                env,
+                net_arch=net_arch,
+                num_nets=num_nets,
+                gpi_pd=gpi_pd,
+                use_gpi=use_gpi,
+                per=per,
+                dyna=gpi_pd,
+                # layer_norm=layer_norm,
+                # drop_rate=drop_rate,
+                log=False,
+                device=device,
+            )
+        if checkpoint_file is not None:
+            agent.load(checkpoint_location, load_replay_buffer=False)
+        if is_gpi:
+            for q_net in agent.q_nets:
+                q_net.eval()
+        if is_env:
+            agent.q_net.eval()
+            agent.target_q_net.eval()
+
+        if not os.path.exists(f"results/{env_id}"):
+            os.makedirs(f"results/{env_id}", exist_ok=True)
+
+        weights = equally_spaced_weights(dim=num_obj, n=NUM_EVAL_WEGHTS, seed=1000)
+        all_weights, all_returns = evaluate_policy(
+            agent=agent,
+            env=env,
+            weights=weights,
+            algo=algo,
+            num_eval_episodes=num_eval_episodes,
+        )
+
+        plot_df = pd.DataFrame(
+            {
+                "run_id": run_id,
+                "training_seed": training_seed,
+                "algo": algo,
+                **{f"w{i}": all_weights[:, i] for i in range(num_obj)},
+                **{f"r{i}": all_returns[:, i] for i in range(num_obj)},
+            }
+        )
+
+        if num_obj == 2:
+            plot_df["t"] = all_weights[:, 0]
+            filepath = f"results/{env.spec.id}/pref_line_{algo}_{exp_note}.csv"
+        else:
+            plot_df["t"] = all_weights[:, 0]
+            plot_df["s"] = all_weights[:, 1]
+            filepath = f"results/{env.spec.id}/pref_simplex_{algo}_{exp_note}.csv"
+
+        plot_df.to_csv(
+            filepath,
+            mode="a",
+            index=False,
+            header=not Path(filepath).is_file(),
+        )
+
+        run_id = secrets.token_urlsafe(4)[:6]
+
+        seed_weights.append(all_weights)
+        seed_returns.append(all_returns)
+
+        # plot_correlations(env, algo, all_weights, all_returns, exp_note=exp_note)
+        CO = compute_controllability(all_weights, all_returns)
+        # Objective-wise controllability
+        objective_control = []
+
+        for d in range(num_obj):
+            preference_d = all_weights[:, d]
+            return_d = all_returns[:, d]
+
+            corr, _ = spearmanr(preference_d, return_d)
+            objective_control.append(corr)
+
+        objective_control = np.array(objective_control)
+
+        norm_returns = normalize_returns(all_returns)
+        local_sensitivity = compute_local_sensitivity(
+            all_weights, all_returns
+        )  # norm_returns)
+
+        print("Preference controllability:", CO)
+        print("Objective controllability:", objective_control)
+        print("Local sensitivity:", local_sensitivity)
+
+        seed_metrics.append(
+            {
+                "seed": training_seed,
+                "preference_controllability": CO,
+                "local_sensitivity": local_sensitivity,
+                **{
+                    f"objective_controllability_{d}": score
+                    for d, score in enumerate(objective_control)
+                },
+            }
+        )
+
+    metrics_df = pd.DataFrame(seed_metrics)
+    metric_cols = [c for c in metrics_df.columns if c != "seed"]
+
+    summary = {}
+
+    for col in metric_cols:
+        summary[f"{col}_mean"] = metrics_df[col].mean()
+        summary[f"{col}_std"] = metrics_df[col].std(ddof=1)
+
+    summary["n_seeds"] = len(seed_metrics)
+
+    summary_df = pd.DataFrame([summary])
+
+    filepath = f"results/{env_id}/metrics_{algo}_{exp_note}.csv"
+    summary_df.to_csv(
+        filepath, mode="a", index=False, header=not os.path.isfile(filepath)
+    )
+
+    seed_weights = np.stack(seed_weights, axis=0)
+    seed_returns = np.stack(seed_returns, axis=0)
+
+    mean_weights = seed_weights[0]
+    mean_returns = seed_returns.mean(axis=0)
+    std_returns = (
+        seed_returns.std(axis=0, ddof=1)
+        if len(seed_returns) > 1
+        else np.zeros_like(mean_returns)
+    )
+
+    plot_mean_preferences(
+        weights=mean_weights,
+        mean_returns=mean_returns,
+        std_returns=std_returns,
+        algo=algo,
+        env=env,
+        exp_note=exp_note,
+        right_angled=right_angled,
+    )
+
+    env.close()
+
+
+def evaluate_policy(agent, env, weights, algo, num_eval_episodes):
+    algo_lower = algo.lower()
+    is_gpi = "gpi" in algo_lower
+    is_env = "env" in algo_lower
+
+    all_weights = []
+    all_returns = []
+
+    i = 0
+    for w_np in tqdm(weights, desc="Evaluation weights", leave=False):
+        i += 1
+
+        episode_returns = []
+
+        for episode in range(num_eval_episodes):
+            obs, _ = env.reset()
+            done = False
+            ep_return = np.zeros(env.unwrapped.reward_dim, dtype=np.float32)
+
+            while not done:
+                obs_tensor = torch.tensor(obs, dtype=torch.float32)
+                w_tensor = torch.tensor(w_np, dtype=torch.float32)
+
+                with torch.no_grad():
+                    if is_gpi:
+                        action = agent.gpi_action(obs_tensor, w_tensor)
+
+                    elif is_env:
+                        q = agent.q_net(obs_tensor.unsqueeze(0), w_tensor.unsqueeze(0))
+                        action = (
+                            torch.einsum("bar,r->ba", q, w_tensor).argmax(dim=1).item()
+                        )
+
+                    else:
+                        action = env.action_space.sample()
+
+                obs, r, terminated, truncated, _ = env.step(action)
+                ep_return += r
+                done = terminated or truncated
+            episode_returns.append(ep_return)
+
+        # Average the episodes for this preference
+        mean_return = np.mean(episode_returns, axis=0)
+
+        all_weights.append(w_np)
+        all_returns.append(mean_return)
+    return np.array(all_weights), np.array(all_returns)
+
+
+def compute_controllability(weights, returns):
+    """
+    Cosine preference controllability.
+    Measures alignment between requested preferences and realised returns.
+    """
+
+    weights_norm = weights / (np.linalg.norm(weights, axis=1, keepdims=True) + 1e-8)
+    returns_norm = returns / (np.linalg.norm(returns, axis=1, keepdims=True) + 1e-8)
+
+    scores = np.sum(weights_norm * returns_norm, axis=1)
+
+    return np.mean(scores)
+
+
+def compute_local_sensitivity(weights, returns):
+    sensitivities = []
+
+    for i in range(len(weights)):
+        distances = np.linalg.norm(weights - weights[i], axis=1)
+        distances[i] = np.inf
+
+        j = np.argmin(distances)
+
+        dw = np.linalg.norm(weights[i] - weights[j])
+        dr = np.linalg.norm(returns[i] - returns[j])
+        # change in preference / change in behaviour​
+        sensitivities.append(dr / (dw + 1e-8))
+    return np.mean(sensitivities)
+
+
+def normalize_returns(returns, max_r=None, min_r=None):
+    """
+    Normalise each objective independently to [0,1].
+    returns: (N, D)
+    """
+    if min_r is None:
+        min_r = returns.min(axis=0)
+    if max_r is None:
+        max_r = returns.max(axis=0)
+
+    return (returns - min_r) / (max_r - min_r + 1e-8)
+
+
+if __name__ == "__main__":
+    fire.Fire(main)
