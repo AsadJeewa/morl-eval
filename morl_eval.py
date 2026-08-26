@@ -139,7 +139,7 @@ def main(
             algo=algo,
             num_eval_episodes=num_eval_episodes,
         )
-
+        run_id = secrets.token_urlsafe(4)[:6]
         plot_df = pd.DataFrame(
             {
                 "run_id": run_id,
@@ -164,8 +164,6 @@ def main(
             index=False,
             header=not Path(filepath).is_file(),
         )
-
-        run_id = secrets.token_urlsafe(4)[:6]
 
         seed_weights.append(all_weights)
         seed_returns.append(all_returns)
