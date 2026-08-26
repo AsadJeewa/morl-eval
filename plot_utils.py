@@ -299,20 +299,23 @@ def plot_mean_simplex(
         for i in range(num_obj):
             vals = values[:, i].copy()
 
-            if i == 2 and np.all(vals < 0):
+            if statistic == "mean" and i == 2 and np.all(values[:, i] < 0):
+                cbar_label = f"Objective {i} -log(-return)"
                 vals = -np.log(-vals + 1e-6)
+            else:
+                cbar_label = f"Objective {i} return"
+            alpha = np.where(vals == 0, 1.0, 0.6)
             sc = axes[i].scatter(
                 plot_x,
                 plot_y,
                 c=vals,
                 s=20,
                 cmap="viridis",
-                alpha=0.85,
+                alpha=alpha,
             )
-
             axes[i].set_title(f"Objective {i} {statistic}")
             _decorate_axis(axes[i])
-            plt.colorbar(sc, ax=axes[i], label=f"Objective {i} return")
+            plt.colorbar(sc, ax=axes[i], label=cbar_label)
 
         plt.tight_layout()
         plt.savefig(
@@ -329,14 +332,14 @@ def plot_mean_simplex(
         vals = mean_returns[:, i].copy()
 
         fig, ax = plt.subplots(figsize=(6, 5))
-
+        alpha = np.where(vals == 0, 1.0, 0.6)
         sc = ax.scatter(
             plot_x,
             plot_y,
             c=vals,
             s=20,
             cmap="viridis",
-            alpha=0.85,
+            alpha=alpha,
         )
 
         ax.set_title(f"{algo} Objective {i} Mean Return")
