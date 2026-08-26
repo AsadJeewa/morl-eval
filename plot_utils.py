@@ -225,20 +225,72 @@ def plot_mean_simplex(
 ):
     """
     Plot mean and standard deviation of realised returns across training runs.
-    Uses returns already produced by the main evaluation pass.
+
+    right_angled=True:
+        Plot the simplex in (w0, w1) coordinates.
+
+    right_angled=False:
+        Plot the simplex using barycentric triangular coordinates.
+
+    Also saves one raw mean-return figure per objective.
     """
     num_obj = mean_returns.shape[1]
 
-    t = weights[:, 0]
-    s = weights[:, 1]
+    w0 = weights[:, 0]
+    w1 = weights[:, 1]
+    w2 = weights[:, 2]
+
+    def _get_plot_coordinates():
+        if right_angled:
+            return w0, w1
+
+        x = w1 + 0.5 * w2
+        y = (np.sqrt(3) / 2.0) * w2
+        return x, y
+
+    plot_x, plot_y = _get_plot_coordinates()
+
+    def _decorate_axis(ax):
+        ax.set_aspect("equal", adjustable="box")
+
+        if right_angled:
+            ax.set_xlim(-0.02, 1.02)
+            ax.set_ylim(-0.02, 1.02)
+            ax.set_xlabel("w0")
+            ax.set_ylabel("w1")
+
+            # Boundary of w0 >= 0, w1 >= 0, w0 + w1 <= 1
+            ax.plot(
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                linewidth=1
+            )
+        else:
+            ax.set_xlim(-0.03, 1.03)
+            ax.set_ylim(-0.03, np.sqrt(3) / 2.0 + 0.03)
+
+            triangle_x = [0.0, 1.0, 0.5, 0.0]
+            triangle_y = [0.0, 0.0, np.sqrt(3) / 2.0, 0.0]
+            ax.plot(triangle_x, triangle_y, linewidth=1)
+
+            ax.text(0.0, -0.035, "w0=1", ha="center", va="top")
+            ax.text(1.0, -0.035, "w1=1", ha="center", va="top")
+            ax.text(
+                0.5,
+                np.sqrt(3) / 2.0 + 0.02,
+                "w2=1",
+                ha="center",
+                va="bottom",
+            )
+
+            ax.set_xticks([])
+            ax.set_yticks([])
 
     def _plot_simplex(values, statistic):
         fig, axes = plt.subplots(
             1,
             num_obj,
             figsize=(6 * num_obj, 5),
-            sharex=True,
-            sharey=True,
         )
 
         if num_obj == 1:
@@ -247,58 +299,55 @@ def plot_mean_simplex(
         for i in range(num_obj):
             vals = values[:, i].copy()
 
-            if statistic == "mean":
-                alpha = np.where(vals == 0, 1.0, 0.6)
+            if i == 2 and np.all(vals < 0):
+                vals = -np.log(-vals + 1e-6)
+            sc = axes[i].scatter(
+                plot_x,
+                plot_y,
+                c=vals,
+                s=20,
+                cmap="viridis",
+                alpha=0.85,
+            )
 
-                if i == 2 and np.all(vals < 0):
-                    vals = -np.log(-vals + 1e-6)
-            else:
-                alpha = 0.8
-
-            if right_angled:
-                sc = axes[i].scatter(
-                    t,
-                    s,
-                    c=vals,
-                    s=20,
-                    cmap="viridis",
-                    alpha=alpha,
-                )
-
-                axes[i].set_title(f"Objective {i}")
-                axes[i].set_xlabel("w0")
-                axes[i].set_ylabel("w1")
-
-            else:
-                w0 = weights[:, 0]
-                w1 = weights[:, 1]
-                w2 = weights[:, 2]
-
-                x = w1 + 0.5 * w2
-                y = (np.sqrt(3) / 2) * w2
-
-                sc = axes[i].scatter(
-                    x,
-                    y,
-                    c=vals,
-                    s=20,
-                    cmap="viridis",
-                    alpha=alpha,
-                )
-
-                axes[i].text(0, -0.035, "w0=1")
-                axes[i].text(1, -0.035, "w1=1")
-                axes[i].text(0.5, np.sqrt(3) / 2, "w2=1")
-
-            plt.colorbar(sc, ax=axes[i])
+            axes[i].set_title(f"Objective {i} {statistic}")
+            _decorate_axis(axes[i])
+            plt.colorbar(sc, ax=axes[i], label=f"Objective {i} return")
 
         plt.tight_layout()
-        plt.savefig(f"results/{env_id}/pref_simplex_{algo}_{exp_note}_{statistic}.png")
+        plt.savefig(
+            f"results/{env_id}/pref_simplex_{algo}_{exp_note}_{statistic}.png"
+        )
         plt.close()
 
+    # Combined mean and standard-deviation figures.
     _plot_simplex(mean_returns, "mean")
     _plot_simplex(std_returns, "std")
 
+    # Separate raw mean-return figure for each objective.
+    for i in range(num_obj):
+        vals = mean_returns[:, i].copy()
+
+        fig, ax = plt.subplots(figsize=(6, 5))
+
+        sc = ax.scatter(
+            plot_x,
+            plot_y,
+            c=vals,
+            s=20,
+            cmap="viridis",
+            alpha=0.85,
+        )
+
+        ax.set_title(f"{algo} Objective {i} Mean Return")
+        _decorate_axis(ax)
+        plt.colorbar(sc, ax=ax, label=f"Objective {i} return")
+
+        plt.tight_layout()
+        plt.savefig(
+            f"results/{env_id}/pref_simplex_{algo}_{exp_note}_obj{i}_raw.png"
+        )
+        plt.close()
 
 def evaluate_preferences(
     run_id, seed, agent, env, algo, n_points=50, exp_note="", right_angled=True
