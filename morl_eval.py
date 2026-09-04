@@ -9,7 +9,6 @@ import pandas as pd
 import torch
 from gymnasium.wrappers import RecordVideo
 from mo_gymnasium.wrappers import MORecordEpisodeStatistics
-from scipy.stats import spearmanr
 from tqdm import tqdm
 
 from morl_baselines.common.weights import equally_spaced_weights
@@ -17,13 +16,13 @@ from morl_baselines.multi_policy.envelope.envelope import Envelope
 from morl_baselines.multi_policy.gpi_pd.gpi_pd import GPIPD
 
 from plot_utils import plot_mean_preferences
-
+from eval_utils import compute_all_controllability_metrics
 
 def main(
     algo: str,
     seed: int = 0,
     env_id: str = "minecart-v0",
-    num_eval_episodes: int = 10,
+    num_eval_episodes: int = 1000,
     num_neurons: int = 256,
     num_layers: int = 4,
     checkpoint_pattern: str = None,
@@ -33,11 +32,12 @@ def main(
     mine_config: str = "mine_config.json",
 ):
     RENDER_DELAY = 0
-    NUM_EVAL_WEGHTS = 1000
+    NUM_EVAL_WEGHTS = 5
     right_angled = str(right_angled).lower() == "true"
     net_arch = [int(num_neurons)] * int(num_layers)
     if checkpoint_pattern:
         checkpoint_files = sorted(Path("checkpoints").glob(f"{checkpoint_pattern}.tar"))
+        assert checkpoint_files, "No checkpoint files found!"
     algo = (algo or "random").lower()
     is_gpi = "gpi" in algo
     is_env = "env" in algo
@@ -74,6 +74,7 @@ def main(
     seed_metrics = []
     seed_weights = []
     seed_returns = []
+    print(checkpoint_files)
 
     for checkpoint_file in tqdm(
         checkpoint_files, desc="Checkpoints", unit="checkpoint"
@@ -168,40 +169,15 @@ def main(
         seed_weights.append(all_weights)
         seed_returns.append(all_returns)
 
-        # plot_correlations(env, algo, all_weights, all_returns, exp_note=exp_note)
-        CO = compute_controllability(all_weights, all_returns)
-        # Objective-wise controllability
-        objective_control = []
+        ctrl_metrics = compute_all_controllability_metrics(all_weights, all_returns)
+        print("Preference controllability:", ctrl_metrics["preference_controllability"])
+        print("Local sensitivity:", ctrl_metrics["local_sensitivity"])
+        print("Objective controllability:", [v for k, v in ctrl_metrics.items() if k.startswith("objective_controllability")])
 
-        for d in range(num_obj):
-            preference_d = all_weights[:, d]
-            return_d = all_returns[:, d]
-
-            corr, _ = spearmanr(preference_d, return_d)
-            objective_control.append(corr)
-
-        objective_control = np.array(objective_control)
-
-        norm_returns = normalize_returns(all_returns)
-        local_sensitivity = compute_local_sensitivity(
-            all_weights, all_returns
-        )  # norm_returns)
-
-        print("Preference controllability:", CO)
-        print("Objective controllability:", objective_control)
-        print("Local sensitivity:", local_sensitivity)
-
-        seed_metrics.append(
-            {
-                "seed": training_seed,
-                "preference_controllability": CO,
-                "local_sensitivity": local_sensitivity,
-                **{
-                    f"objective_controllability_{d}": score
-                    for d, score in enumerate(objective_control)
-                },
-            }
-        )
+        seed_metrics.append({
+            "seed": training_seed,
+            **ctrl_metrics,
+        })
 
     metrics_df = pd.DataFrame(seed_metrics)
     metric_cols = [c for c in metrics_df.columns if c != "seed"]
@@ -292,50 +268,6 @@ def evaluate_policy(agent, env, weights, algo, num_eval_episodes):
         all_weights.append(w_np)
         all_returns.append(mean_return)
     return np.array(all_weights), np.array(all_returns)
-
-
-def compute_controllability(weights, returns):
-    """
-    Cosine preference controllability.
-    Measures alignment between requested preferences and realised returns.
-    """
-
-    weights_norm = weights / (np.linalg.norm(weights, axis=1, keepdims=True) + 1e-8)
-    returns_norm = returns / (np.linalg.norm(returns, axis=1, keepdims=True) + 1e-8)
-
-    scores = np.sum(weights_norm * returns_norm, axis=1)
-
-    return np.mean(scores)
-
-
-def compute_local_sensitivity(weights, returns):
-    sensitivities = []
-
-    for i in range(len(weights)):
-        distances = np.linalg.norm(weights - weights[i], axis=1)
-        distances[i] = np.inf
-
-        j = np.argmin(distances)
-
-        dw = np.linalg.norm(weights[i] - weights[j])
-        dr = np.linalg.norm(returns[i] - returns[j])
-        # change in preference / change in behaviour​
-        sensitivities.append(dr / (dw + 1e-8))
-    return np.mean(sensitivities)
-
-
-def normalize_returns(returns, max_r=None, min_r=None):
-    """
-    Normalise each objective independently to [0,1].
-    returns: (N, D)
-    """
-    if min_r is None:
-        min_r = returns.min(axis=0)
-    if max_r is None:
-        max_r = returns.max(axis=0)
-
-    return (returns - min_r) / (max_r - min_r + 1e-8)
-
 
 if __name__ == "__main__":
     fire.Fire(main)
