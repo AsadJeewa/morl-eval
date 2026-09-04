@@ -259,19 +259,9 @@ def plot_mean_simplex(
             ax.set_xlabel("w0")
             ax.set_ylabel("w1")
 
-            # Boundary of w0 >= 0, w1 >= 0, w0 + w1 <= 1
-            ax.plot(
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0, 0.0],
-                linewidth=1
-            )
         else:
             ax.set_xlim(-0.03, 1.03)
             ax.set_ylim(-0.03, np.sqrt(3) / 2.0 + 0.03)
-
-            triangle_x = [0.0, 1.0, 0.5, 0.0]
-            triangle_y = [0.0, 0.0, np.sqrt(3) / 2.0, 0.0]
-            ax.plot(triangle_x, triangle_y, linewidth=1)
 
             ax.text(0.0, -0.035, "w0=1", ha="center", va="top")
             ax.text(1.0, -0.035, "w1=1", ha="center", va="top")
