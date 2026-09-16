@@ -23,6 +23,7 @@ def main(
     seed: int = 0,
     env_id: str = "minecart-v0",
     num_eval_episodes: int = 1000,
+    num_eval_weights: int = 1000,
     num_neurons: int = 256,
     num_layers: int = 4,
     checkpoint_pattern: str = None,
@@ -31,8 +32,6 @@ def main(
     right_angled: bool = True,
     mine_config: str = "mine_config.json",
 ):
-    RENDER_DELAY = 0
-    NUM_EVAL_WEGHTS = 5
     right_angled = str(right_angled).lower() == "true"
     net_arch = [int(num_neurons)] * int(num_layers)
     if checkpoint_pattern:
@@ -132,7 +131,7 @@ def main(
         if not os.path.exists(f"results/{env_id}"):
             os.makedirs(f"results/{env_id}", exist_ok=True)
 
-        weights = equally_spaced_weights(dim=num_obj, n=NUM_EVAL_WEGHTS, seed=1000)
+        weights = equally_spaced_weights(dim=num_obj, n=num_eval_weights, seed=1000)
         all_weights, all_returns = evaluate_policy(
             agent=agent,
             env=env,
