@@ -37,9 +37,9 @@ def compute_local_sensitivity(weights, returns):
         distances = np.linalg.norm(weights - weights[i], axis=1)
         distances[i] = np.inf
         j = np.argmin(distances)
+        dw = np.linalg.norm(weights[i] - weights[j])
         if dw < 1e-8:
             continue  # skip if weights are identical
-        dw = np.linalg.norm(weights[i] - weights[j])
         dr = np.linalg.norm(returns[i] - returns[j])
         sensitivities.append(dr / (dw + 1e-8))
     return np.mean(sensitivities)
