@@ -13,6 +13,8 @@ from tqdm import tqdm
 
 from morl_baselines.common.weights import equally_spaced_weights
 from morl_baselines.multi_policy.envelope.envelope import Envelope
+from morl_baselines.common.pareto import filter_pareto_dominated
+from morl_baselines.common.performance_indicators import hypervolume, sparsity, expected_utility
 from morl_baselines.multi_policy.gpi_pd.gpi_pd import GPIPD
 
 from plot_utils import plot_mean_preferences
@@ -31,6 +33,7 @@ def main(
     record_video: bool = False,
     right_angled: bool = True,
     mine_config: str = "mine_config.json",
+    ref_point: str = None,
 ):
     right_angled = str(right_angled).lower() == "true"
     net_arch = [int(num_neurons)] * int(num_layers)
@@ -49,6 +52,18 @@ def main(
 
     env = mo_gym.make(env_id, **kwargs)
     env = MORecordEpisodeStatistics(env, gamma=0.98)
+    if ref_point is not None:
+        import ast
+        ref_point = np.array(ast.literal_eval(ref_point))
+    elif env_id == "deep-sea-treasure-v0":
+        ref_point = np.array([0.0, -50.0])
+    elif env_id == "minecart-v0":
+        ref_point = np.array([-1, -1, -200.0])
+    elif "mo-reacher" in env_id:
+        ref_point = np.array([-50, -50, -50, -50])
+    else:
+        print("Please specify a reference point for the environment")
+        exit()
     if record_video:
         video_dir = f"./videos/{env_id}/{algo}_{exp_note}"
         os.makedirs(video_dir, exist_ok=True)
@@ -73,8 +88,6 @@ def main(
     seed_metrics = []
     seed_weights = []
     seed_returns = []
-    print(checkpoint_files)
-
     for checkpoint_file in tqdm(
         checkpoint_files, desc="Checkpoints", unit="checkpoint"
     ):
@@ -139,6 +152,35 @@ def main(
             algo=algo,
             num_eval_episodes=num_eval_episodes,
         )
+        filtered_front = list(filter_pareto_dominated(all_returns.tolist()))
+        hv = hypervolume(ref_point, filtered_front)
+        sp = sparsity(filtered_front)
+        eum = expected_utility(filtered_front, all_weights)
+        card = len(filtered_front)
+
+        print(f"HV: {hv:.4f} | Sparsity: {sp:.4f} | EUM: {eum:.4f} | Cardinality: {card}")
+
+        ctrl_metrics = compute_all_controllability_metrics(all_weights, all_returns)
+        print("Preference controllability:", ctrl_metrics["preference_controllability"])
+        print("Local sensitivity:", ctrl_metrics["local_sensitivity"])
+        print("Objective controllability:", [v for k, v in ctrl_metrics.items() if k.startswith("objective_controllability")])
+
+        seed_metrics.append({
+            "seed": training_seed,
+            "hv": hv,
+            "sparsity": sp,
+            "eum": eum,
+            "cardinality": card,
+            **ctrl_metrics,
+        })
+        seed_filepath = f"results/{env_id}/metrics_seeds_{algo}_{exp_note}.csv"
+
+        pd.DataFrame([seed_metrics[-1]]).to_csv(
+            seed_filepath,
+            mode="a",
+            index=False,
+            header=not os.path.isfile(seed_filepath),
+        )
         run_id = secrets.token_urlsafe(4)[:6]
         plot_df = pd.DataFrame(
             {
@@ -168,16 +210,6 @@ def main(
         seed_weights.append(all_weights)
         seed_returns.append(all_returns)
 
-        ctrl_metrics = compute_all_controllability_metrics(all_weights, all_returns)
-        print("Preference controllability:", ctrl_metrics["preference_controllability"])
-        print("Local sensitivity:", ctrl_metrics["local_sensitivity"])
-        print("Objective controllability:", [v for k, v in ctrl_metrics.items() if k.startswith("objective_controllability")])
-
-        seed_metrics.append({
-            "seed": training_seed,
-            **ctrl_metrics,
-        })
-
     metrics_df = pd.DataFrame(seed_metrics)
     metric_cols = [c for c in metrics_df.columns if c != "seed"]
 
@@ -191,7 +223,7 @@ def main(
 
     summary_df = pd.DataFrame([summary])
 
-    filepath = f"results/{env_id}/metrics_{algo}_{exp_note}.csv"
+    filepath = f"results/{env_id}/metrics_summary_{algo}_{exp_note}.csv"
     summary_df.to_csv(
         filepath, mode="a", index=False, header=not os.path.isfile(filepath)
     )
