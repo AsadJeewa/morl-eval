@@ -50,20 +50,24 @@ def main(
     if mine_config and "minecart" in env_id.lower():
         kwargs["config"] = mine_config
 
-    env = mo_gym.make(env_id, **kwargs)
-    env = MORecordEpisodeStatistics(env, gamma=0.98)
     if ref_point is not None:
         import ast
         ref_point = np.array(ast.literal_eval(ref_point))
     elif env_id == "deep-sea-treasure-v0":
         ref_point = np.array([0.0, -50.0])
+        gamma = 0.99 #TODO load form checkpoint
+        if algo == "gpi":
+            gamma = 0.98 #TODO remove
     elif env_id == "minecart-v0":
         ref_point = np.array([-1, -1, -200.0])
+        gamma=0.98
     elif "mo-reacher" in env_id:
         ref_point = np.array([-50, -50, -50, -50])
     else:
         print("Please specify a reference point for the environment")
         exit()
+    env = mo_gym.make(env_id, **kwargs)
+    env = MORecordEpisodeStatistics(env, gamma=gamma)
     if record_video:
         video_dir = f"./videos/{env_id}/{algo}_{exp_note}"
         os.makedirs(video_dir, exist_ok=True)
@@ -151,6 +155,7 @@ def main(
             weights=weights,
             algo=algo,
             num_eval_episodes=num_eval_episodes,
+            gamma=gamma
         )
         filtered_front = list(filter_pareto_dominated(all_returns.tolist()))
         hv = hypervolume(ref_point, filtered_front)
@@ -252,7 +257,7 @@ def main(
     env.close()
 
 
-def evaluate_policy(agent, env, weights, algo, num_eval_episodes):
+def evaluate_policy(agent, env, weights, algo, num_eval_episodes, gamma=1):
     algo_lower = algo.lower()
     is_gpi = "gpi" in algo_lower
     is_env = "env" in algo_lower
@@ -270,6 +275,7 @@ def evaluate_policy(agent, env, weights, algo, num_eval_episodes):
             obs, _ = env.reset()
             done = False
             ep_return = np.zeros(env.unwrapped.reward_dim, dtype=np.float32)
+            discount = 1.0
 
             while not done:
                 obs_tensor = torch.tensor(obs, dtype=torch.float32)
@@ -289,7 +295,8 @@ def evaluate_policy(agent, env, weights, algo, num_eval_episodes):
                         action = env.action_space.sample()
 
                 obs, r, terminated, truncated, _ = env.step(action)
-                ep_return += r
+                ep_return += discount * r
+                discount *= gamma
                 done = terminated or truncated
             episode_returns.append(ep_return)
 
