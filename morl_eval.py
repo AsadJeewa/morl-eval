@@ -24,7 +24,7 @@ def main(
     algo: str,
     seed: int = 0,
     env_id: str = "minecart-v0",
-    num_eval_episodes: int = 1000,
+    num_eval_episodes: int = 100,
     num_eval_weights: int = 1000,
     num_neurons: int = 256,
     num_layers: int = 4,
