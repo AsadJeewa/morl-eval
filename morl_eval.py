@@ -55,14 +55,15 @@ def main(
         ref_point = np.array(ast.literal_eval(ref_point))
     elif env_id == "deep-sea-treasure-v0":
         ref_point = np.array([0.0, -50.0])
-        gamma = 0.99 #TODO load form checkpoint
+        gamma = 0.99
         if algo == "gpi":
-            gamma = 0.98 #TODO remove
+            gamma = 0.98
     elif env_id == "minecart-v0":
         ref_point = np.array([-1, -1, -200.0])
-        gamma=0.98
+        gamma = 0.98
     elif "mo-reacher" in env_id:
         ref_point = np.array([-50, -50, -50, -50])
+        gamma = 0.99
     else:
         print("Please specify a reference point for the environment")
         exit()
@@ -104,6 +105,7 @@ def main(
         checkpoint_location = str(checkpoint_file)
         checkpoint = torch.load(checkpoint_location, map_location=device)
         config = checkpoint.get("config", {})
+        gamma = config.get("gamma", gamma)
         training_seed = checkpoint.get("seed", seed)
         if is_env:
             net_arch = config.get("net_arch", net_arch)
