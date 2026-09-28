@@ -23,7 +23,6 @@ from eval_utils import compute_all_controllability_metrics
 def main(
     algo: str,
     seed: int = 0,
-    env_id: str = "minecart-v0",
     num_eval_episodes: int = 100,
     num_eval_weights: int = 1000,
     num_neurons: int = 256,
@@ -40,6 +39,19 @@ def main(
     if checkpoint_pattern:
         checkpoint_files = sorted(Path("checkpoints").glob(f"{checkpoint_pattern}.tar"))
         assert checkpoint_files, "No checkpoint files found!"
+
+    pattern_lower = checkpoint_pattern.lower()
+
+    if "deep-sea-treasure" in pattern_lower or "dst" in pattern_lower:
+        env_id = "deep-sea-treasure-v0"
+    elif "minecart" in pattern_lower:
+        env_id = "minecart-v0"
+    elif "reacher" in pattern_lower:
+        env_id = "mo-reacher-v5"
+    else:
+        raise ValueError(
+            f"Could not infer environment from checkpoint pattern: {checkpoint_pattern}"
+        )
     algo = (algo or "random").lower()
     is_gpi = "gpi" in algo
     is_env = "env" in algo
@@ -252,6 +264,7 @@ def main(
         std_returns=std_returns,
         algo=algo,
         env=env,
+        gamma=gamma,
         exp_note=exp_note,
         right_angled=right_angled,
     )
