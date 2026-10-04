@@ -169,6 +169,7 @@ def main(
             weights=weights,
             algo=algo,
             num_eval_episodes=num_eval_episodes,
+            device=device,
             gamma=gamma
         )
         filtered_front = list(filter_pareto_dominated(all_returns.tolist()))
@@ -272,7 +273,7 @@ def main(
     env.close()
 
 
-def evaluate_policy(agent, env, weights, algo, num_eval_episodes, gamma=1):
+def evaluate_policy(agent, env, weights, algo, num_eval_episodes, device, gamma=1):
     algo_lower = algo.lower()
     is_gpi = "gpi" in algo_lower
     is_env = "env" in algo_lower
@@ -293,8 +294,8 @@ def evaluate_policy(agent, env, weights, algo, num_eval_episodes, gamma=1):
             discount = 1.0
 
             while not done:
-                obs_tensor = torch.tensor(obs, dtype=torch.float32)
-                w_tensor = torch.tensor(w_np, dtype=torch.float32)
+                obs_tensor = torch.tensor(obs, dtype=torch.float32).to(device)
+                w_tensor = torch.tensor(w_np, dtype=torch.float32).to(device)
 
                 with torch.no_grad():
                     if is_gpi:
