@@ -5,19 +5,53 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 from scipy.stats import pearsonr, spearmanr
 
-def get_dst_treasure_returns(gamma):
-    treasures = np.array([0.7, 8.2, 11.5, 14.0, 15.1, 16.1, 19.6, 20.3, 22.4, 23.7])
-    steps = np.array([1, 3, 5, 7, 8, 9, 13, 14, 17, 19])
+DST_TREASURES = np.array([0.7, 8.2, 11.5, 14.0, 15.1, 16.1, 19.6, 20.3, 22.4, 23.7])
+DST_STEPS = np.array([1, 3, 5, 7, 8, 9, 13, 14, 17, 19])
 
-    treasure_returns = gamma ** (steps - 1) * treasures
+DST_GAMMAS = {
+    "gpi": 0.98,
+    "envelope": 0.99,
+}
+
+
+def get_dst_gamma(algo):
+    algo_lower = algo.lower()
+
+    if "gpi" in algo_lower:
+        return DST_GAMMAS["gpi"]
+
+    if "env" in algo_lower:
+        return DST_GAMMAS["envelope"]
+
+    raise ValueError(f"Unknown DST algorithm: {algo}")
+
+def get_dst_treasure_returns(gamma):
+
+    treasure_returns = gamma ** (DST_STEPS - 1) * DST_TREASURES
 
     if gamma == 1.0:
-        time_returns = -steps.astype(float)
+        time_returns = -DST_STEPS.astype(float)
     else:
-        time_returns = -(1 - gamma**steps) / (1 - gamma)
+        time_returns = -(1 - gamma**DST_STEPS) / (1 - gamma)
 
     return np.column_stack((treasure_returns, time_returns))
 
+def convert_dst_to_outcomes(mean_returns, gamma):
+    treasure_returns = get_dst_treasure_returns(gamma)
+
+    distances = np.linalg.norm(
+        mean_returns[:, None, :] - treasure_returns[None, :, :],
+        axis=2,
+    )
+
+    treasure_indices = np.argmin(distances, axis=1)
+
+    return np.column_stack(
+        [
+            DST_TREASURES[treasure_indices],
+            -DST_STEPS[treasure_indices],
+        ]
+    )
 
 def sample_line(n_points):
     return np.linspace(0, 1, n_points)
@@ -177,7 +211,12 @@ def plot_mean_line(weights, mean_returns, std_returns, algo, env, gamma, exp_not
     Plot mean +/- std return for each preference across training runs.
     Uses returns already produced by the main evaluation pass.
     """
+
     env_id = env.spec.id
+
+    if "deep-sea-treasure" in env_id:
+        gamma = get_dst_gamma(algo)
+
     t = weights[:, 0]
     order = np.argsort(t)
 
@@ -197,64 +236,163 @@ def plot_mean_line(weights, mean_returns, std_returns, algo, env, gamma, exp_not
             alpha=0.2,
         )
 
-    # Ground-truth optimal return for DST
-    treasure_returns = get_dst_treasure_returns(gamma)
-
     if mean_returns.shape[1] == 2 and "deep-sea-treasure" in env_id:
+        treasure_returns = get_dst_treasure_returns(gamma)
+
         optimal_returns = []
         optimal_treasures = []
+
         for ti in t:
             w = np.array([ti, 1.0 - ti])
+
             utilities = treasure_returns @ w
             best = np.argmax(utilities)
+
             optimal_returns.append(treasure_returns[best])
             optimal_treasures.append(best + 1)
+
         optimal_returns = np.array(optimal_returns)
         optimal_treasures = np.array(optimal_treasures)
-        for i in range(2):
-            plt.plot(t, optimal_returns[:, i], linestyle="--", label=f"Optimal Obj {i}")
 
-    plt.xlabel("Treasure value weight $w_0$" if "deep-sea-treasure" in env_id else "t (w0)")
+        for i in range(2):
+            plt.plot(
+                t,
+                optimal_returns[:, i],
+                linestyle="--",
+                label=f"Optimal Obj {i}",
+            )
+
+    plt.xlabel(
+        "Treasure value weight $w_0$"
+        if "deep-sea-treasure" in env_id
+        else "t (w0)"
+    )
     plt.ylabel("Return")
     plt.title("Mean Preference Line")
     plt.legend()
     plt.grid(True)
     plt.tight_layout()
-    plt.savefig(f"results/{env_id}/pref_line_{algo}_{exp_note}_mean.png")
+
+    plt.savefig(
+        f"results/{env_id}/pref_line_{algo}_{exp_note}_mean.png"
+    )
+
     plt.close()
+
     if mean_returns.shape[1] == 2 and "deep-sea-treasure" in env_id:
         distances = np.linalg.norm(
-            mean_returns[:, None, :] - treasure_returns[None, :, :],
+            mean_returns[:, None, :]
+            - treasure_returns[None, :, :],
             axis=2,
         )
-        learned_treasures = np.argmin(distances, axis=1) + 1
+
+        learned_treasures = np.argmin(
+            distances,
+            axis=1,
+        ) + 1
+
         plt.figure(figsize=(7, 4))
+
         plt.step(
-            t, optimal_treasures, where="mid", linewidth=2, label="Optimal partition"
+            t,
+            optimal_treasures,
+            where="mid",
+            linewidth=2,
+            label="Optimal partition",
         )
+
         plt.step(
-            t, learned_treasures, where="mid", linewidth=2, label="Learned partition"
+            t,
+            learned_treasures,
+            where="mid",
+            linewidth=2,
+            label="Learned partition",
         )
+
         plt.xlabel("Treasure value weight $w_0$")
         plt.ylabel("Treasure regime")
-        plt.yticks(range(1, 11), [f"T{i}" for i in range(1, 11)])
+        plt.yticks(
+            range(1, 11),
+            [f"T{i}" for i in range(1, 11)],
+        )
         plt.xlim(0, 1)
         plt.legend()
         plt.grid(axis="x", alpha=0.3)
         plt.tight_layout()
-        plt.savefig(f"results/{env_id}/pref_partition_{algo}_{exp_note}_mean.png")
+
+        plt.savefig(
+            f"results/{env_id}/pref_partition_{algo}_{exp_note}_mean.png"
+        )
+
         plt.close()
-        weights_line = np.column_stack([t, 1.0 - t])
-        optimal_utility = np.max(weights_line @ treasure_returns.T, axis=1)
-        learned_utility = np.sum(weights_line * mean_returns, axis=1)
-        regret = optimal_utility - learned_utility
+
+        weights_line = np.column_stack([
+            t,
+            1.0 - t,
+        ])
+
+        optimal_utility = np.max(
+            weights_line @ treasure_returns.T,
+            axis=1,
+        )
+
+        learned_utility = np.sum(
+            weights_line * mean_returns,
+            axis=1,
+        )
+
+        regret = (
+            optimal_utility
+            - learned_utility
+        )
+
         plt.figure(figsize=(7, 4))
-        plt.plot(t, regret)
+
+        plt.plot(
+            t,
+            regret,
+        )
+
         plt.xlabel("Treasure value weight $w_0$")
         plt.ylabel("Scalarised regret")
         plt.grid(True)
         plt.tight_layout()
-        plt.savefig(f"results/{env_id}/pref_regret_{algo}_{exp_note}_mean.png")
+
+        plt.savefig(
+            f"results/{env_id}/pref_regret_{algo}_{exp_note}_mean.png"
+        )
+
+        plt.close()
+
+        outcome_returns = np.column_stack([
+            DST_TREASURES[learned_treasures - 1],
+            -DST_STEPS[learned_treasures - 1],
+        ])
+
+        plt.figure(figsize=(7, 5))
+
+        plt.plot(
+            t,
+            outcome_returns[:, 0],
+            label="Treasure value",
+        )
+
+        plt.plot(
+            t,
+            outcome_returns[:, 1],
+            label="Negative steps",
+        )
+
+        plt.xlabel("Treasure value weight $w_0$")
+        plt.ylabel("Outcome")
+        plt.legend()
+        plt.grid(True)
+        plt.tight_layout()
+
+        plt.savefig(
+            f"results/{env_id}/pref_line_{algo}_{exp_note}_outcome_space.png"
+        )
+
         plt.close()
 
 
