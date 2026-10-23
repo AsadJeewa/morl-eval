@@ -28,6 +28,7 @@ def main(
     num_neurons: int = 256,
     num_layers: int = 4,
     checkpoint_pattern: str = None,
+    env_id: str = None,
     exp_note: str = "",
     record_video: bool = False,
     right_angled: bool = True,
@@ -36,26 +37,35 @@ def main(
 ):
     right_angled = str(right_angled).lower() == "true"
     net_arch = [int(num_neurons)] * int(num_layers)
-    if checkpoint_pattern:
-        checkpoint_files = sorted(Path("checkpoints").glob(f"{checkpoint_pattern}.tar"))
-        assert checkpoint_files, "No checkpoint files found!"
 
-    pattern_lower = checkpoint_pattern.lower()
-
-    if "deep-sea-treasure" in pattern_lower or "dst" in pattern_lower:
-        env_id = "deep-sea-treasure-v0"
-    elif "minecart" in pattern_lower:
-        env_id = "minecart-v0"
-    elif "reacher" in pattern_lower:
-        env_id = "mo-reacher-v5"
-    else:
-        raise ValueError(
-            f"Could not infer environment from checkpoint pattern: {checkpoint_pattern}"
-        )
     algo = (algo or "random").lower()
     is_gpi = "gpi" in algo
     is_env = "env" in algo
     is_random = not (is_gpi or is_env)
+
+    if is_random:
+        if env_id is None:
+            raise ValueError("For random evaluation, specify --env_id")
+
+        checkpoint_files = [None]
+
+    else:
+        if checkpoint_pattern:
+            checkpoint_files = sorted(Path("checkpoints").glob(f"{checkpoint_pattern}.tar"))
+            assert checkpoint_files, "No checkpoint files found!"
+
+        pattern_lower = checkpoint_pattern.lower()
+
+        if "deep-sea-treasure" in pattern_lower or "dst" in pattern_lower:
+            env_id = "deep-sea-treasure-v0"
+        elif "minecart" in pattern_lower:
+            env_id = "minecart-v0"
+        elif "reacher" in pattern_lower:
+            env_id = "mo-reacher-v5"
+        else:
+            raise ValueError(
+                f"Could not infer environment from checkpoint pattern: {checkpoint_pattern}"
+            )
     kwargs = {}
     if record_video:
         kwargs["render_mode"] = "rgb_array"
@@ -68,8 +78,6 @@ def main(
     elif env_id == "deep-sea-treasure-v0":
         ref_point = np.array([0.0, -50.0])
         gamma = 0.99
-        if algo == "gpi":
-            gamma = 0.98
     elif env_id == "minecart-v0":
         ref_point = np.array([-1, -1, -200.0])
         gamma = 0.98
@@ -109,16 +117,29 @@ def main(
         checkpoint_files, desc="Checkpoints", unit="checkpoint"
     ):
         checkpoint_name = (
-            checkpoint_file.stem if checkpoint_file is not None else "random"
+            checkpoint_file.stem
+            if checkpoint_file is not None
+            else f"random_seed_{seed}"
         )
 
-        print(f"\nEvaluating checkpoint: {checkpoint_name}")
+        print(f"\nEvaluating: {checkpoint_name}")
 
-        checkpoint_location = str(checkpoint_file)
-        checkpoint = torch.load(checkpoint_location, map_location=device)
-        config = checkpoint.get("config", {})
-        gamma = config.get("gamma", gamma)
-        training_seed = checkpoint.get("seed", seed)
+        if checkpoint_file is not None:
+            checkpoint_location = str(checkpoint_file)
+            checkpoint = torch.load(
+                checkpoint_location,
+                map_location=device,
+            )
+
+            config = checkpoint.get("config", {})
+            gamma = config.get("gamma", gamma)
+            training_seed = checkpoint.get("seed", seed)
+
+        else:
+            checkpoint_location = None
+            checkpoint = None
+            config = {}
+            training_seed = seed
         if is_env:
             net_arch = config.get("net_arch", net_arch)
             envelope = config.get("envelope", envelope)
