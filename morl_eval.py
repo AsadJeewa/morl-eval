@@ -28,7 +28,6 @@ def main(
     num_neurons: int = 256,
     num_layers: int = 4,
     checkpoint_pattern: str = None,
-    env_id: str = None,
     exp_note: str = "",
     record_video: bool = False,
     right_angled: bool = True,
@@ -37,35 +36,26 @@ def main(
 ):
     right_angled = str(right_angled).lower() == "true"
     net_arch = [int(num_neurons)] * int(num_layers)
+    if checkpoint_pattern:
+        checkpoint_files = sorted(Path("checkpoints").glob(f"{checkpoint_pattern}.tar"))
+        assert checkpoint_files, "No checkpoint files found!"
 
+    pattern_lower = checkpoint_pattern.lower()
+
+    if "deep-sea-treasure" in pattern_lower or "dst" in pattern_lower:
+        env_id = "deep-sea-treasure-v0"
+    elif "minecart" in pattern_lower:
+        env_id = "minecart-v0"
+    elif "reacher" in pattern_lower:
+        env_id = "mo-reacher-v5"
+    else:
+        raise ValueError(
+            f"Could not infer environment from checkpoint pattern: {checkpoint_pattern}"
+        )
     algo = (algo or "random").lower()
     is_gpi = "gpi" in algo
     is_env = "env" in algo
     is_random = not (is_gpi or is_env)
-
-    if is_random:
-        if env_id is None:
-            raise ValueError("For random evaluation, specify --env_id")
-
-        checkpoint_files = [None]
-
-    else:
-        if checkpoint_pattern:
-            checkpoint_files = sorted(Path("checkpoints").glob(f"{checkpoint_pattern}.tar"))
-            assert checkpoint_files, "No checkpoint files found!"
-
-        pattern_lower = checkpoint_pattern.lower()
-
-        if "deep-sea-treasure" in pattern_lower or "dst" in pattern_lower:
-            env_id = "deep-sea-treasure-v0"
-        elif "minecart" in pattern_lower:
-            env_id = "minecart-v0"
-        elif "reacher" in pattern_lower:
-            env_id = "mo-reacher-v5"
-        else:
-            raise ValueError(
-                f"Could not infer environment from checkpoint pattern: {checkpoint_pattern}"
-            )
     kwargs = {}
     if record_video:
         kwargs["render_mode"] = "rgb_array"
@@ -75,7 +65,7 @@ def main(
     if ref_point is not None:
         import ast
         ref_point = np.array(ast.literal_eval(ref_point))
-    elif env_id == "deep-sea-treasure-v0":
+    elif "deep-sea-treasure" in run_pattern.lower() or "dst" in run_pattern.lower():
         ref_point = np.array([0.0, -50.0])
         gamma = 0.99
     elif env_id == "minecart-v0":
@@ -117,29 +107,19 @@ def main(
         checkpoint_files, desc="Checkpoints", unit="checkpoint"
     ):
         checkpoint_name = (
-            checkpoint_file.stem
-            if checkpoint_file is not None
-            else f"random_seed_{seed}"
+            checkpoint_file.stem if checkpoint_file is not None else "random"
         )
 
-        print(f"\nEvaluating: {checkpoint_name}")
+        print(f"\nEvaluating checkpoint: {checkpoint_name}")
 
-        if checkpoint_file is not None:
-            checkpoint_location = str(checkpoint_file)
-            checkpoint = torch.load(
-                checkpoint_location,
-                map_location=device,
-            )
+        checkpoint_location = str(checkpoint_file)
+        checkpoint = torch.load(checkpoint_location, map_location=device)
+        config = checkpoint.get("config", {})
+        gamma = config.get("gamma", gamma)
 
-            config = checkpoint.get("config", {})
-            gamma = config.get("gamma", gamma)
-            training_seed = checkpoint.get("seed", seed)
+        print(checkpoint_name, "config gamma:", config.get("gamma"), "-> using", gamma)
 
-        else:
-            checkpoint_location = None
-            checkpoint = None
-            config = {}
-            training_seed = seed
+        training_seed = checkpoint.get("seed", seed)
         if is_env:
             net_arch = config.get("net_arch", net_arch)
             envelope = config.get("envelope", envelope)
@@ -184,6 +164,8 @@ def main(
             os.makedirs(f"results/{env_id}", exist_ok=True)
 
         weights = equally_spaced_weights(dim=num_obj, n=num_eval_weights, seed=1000)
+        path = Path(f"results/{env_id}/eval_weights_{num_obj}d_n{num_eval_weights}.npy")
+        np.save(path, weights)
         all_weights, all_returns = evaluate_policy(
             agent=agent,
             env=env,
