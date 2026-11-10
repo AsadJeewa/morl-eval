@@ -65,7 +65,7 @@ def main(
     if ref_point is not None:
         import ast
         ref_point = np.array(ast.literal_eval(ref_point))
-    elif "deep-sea-treasure" in run_pattern.lower() or "dst" in run_pattern.lower():
+    elif env_id == "deep-sea-treasure-v0":
         ref_point = np.array([0.0, -50.0])
         gamma = 0.99
     elif env_id == "minecart-v0":
