@@ -8,23 +8,6 @@ from scipy.stats import pearsonr, spearmanr
 DST_TREASURES = np.array([0.7, 8.2, 11.5, 14.0, 15.1, 16.1, 19.6, 20.3, 22.4, 23.7])
 DST_STEPS = np.array([1, 3, 5, 7, 8, 9, 13, 14, 17, 19])
 
-DST_GAMMAS = {
-    "gpi": 0.98,
-    "envelope": 0.99,
-}
-
-
-def get_dst_gamma(algo):
-    algo_lower = algo.lower()
-
-    if "gpi" in algo_lower:
-        return DST_GAMMAS["gpi"]
-
-    if "env" in algo_lower:
-        return DST_GAMMAS["envelope"]
-
-    raise ValueError(f"Unknown DST algorithm: {algo}")
-
 def get_dst_treasure_returns(gamma):
 
     treasure_returns = gamma ** (DST_STEPS - 1) * DST_TREASURES
@@ -213,9 +196,6 @@ def plot_mean_line(weights, mean_returns, std_returns, algo, env, gamma, exp_not
     """
 
     env_id = env.spec.id
-
-    if "deep-sea-treasure" in env_id:
-        gamma = get_dst_gamma(algo)
 
     t = weights[:, 0]
     order = np.argsort(t)
