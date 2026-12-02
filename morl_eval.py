@@ -46,6 +46,8 @@ def main(
         env_id = "deep-sea-treasure-v0"
     elif "minecart" in pattern_lower:
         env_id = "minecart-v0"
+    elif "fruit-tree" in pattern_lower or "ftn" in pattern_lower:
+        env_id = "fruit-tree-v0"
     elif "reacher" in pattern_lower:
         env_id = "mo-reacher-v5"
     else:
@@ -70,6 +72,9 @@ def main(
         gamma = 0.99
     elif env_id == "minecart-v0":
         ref_point = np.array([-1, -1, -200.0])
+        gamma = 0.98
+    elif env_id == "fruit-tree-v0":
+        ref_point = np.zeros(6) # TODO remove hardcode
         gamma = 0.98
     elif "mo-reacher" in env_id:
         ref_point = np.array([-50, -50, -50, -50])
