@@ -20,6 +20,13 @@ from morl_baselines.multi_policy.gpi_pd.gpi_pd import GPIPD
 from plot_utils import plot_mean_preferences
 from eval_utils import compute_all_controllability_metrics
 
+REFERENCE_POINTS = {
+    "deep-sea-treasure-v0": [0.0, -50.0],
+    "minecart-v0": [-1.0, -1.0, -200.0],
+    "fruit-tree-v0": np.zeros(6), 
+    "mo-reacher-v4": [-50,-50,-50,-50]
+}
+
 def main(
     algo: str,
     seed: int = 0,
@@ -68,20 +75,17 @@ def main(
         import ast
         ref_point = np.array(ast.literal_eval(ref_point))
     elif env_id == "deep-sea-treasure-v0":
-        ref_point = np.array([0.0, -50.0])
         gamma = 0.99
     elif env_id == "minecart-v0":
-        ref_point = np.array([-1, -1, -200.0])
         gamma = 0.98
     elif env_id == "fruit-tree-v0":
-        ref_point = np.zeros(6) # TODO remove hardcode
         gamma = 0.98
     elif "mo-reacher" in env_id:
-        ref_point = np.array([-50, -50, -50, -50])
         gamma = 0.99
     else:
-        print("Please specify a reference point for the environment")
+        print("No ref point. Please use an existing environment")
         exit()
+    ref_point = REFERENCE_POINTS.get(env_id)
     env = mo_gym.make(env_id, **kwargs)
     env = MORecordEpisodeStatistics(env, gamma=gamma)
     if record_video:
