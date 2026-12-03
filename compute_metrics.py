@@ -8,6 +8,7 @@ from pathlib import Path
 from eval_utils import compute_all_controllability_metrics, dst_optimal_metrics, normalize_returns
 from morl_baselines.common.weights import equally_spaced_weights
 from plot_utils import get_dst_treasure_returns
+from morl_eval import REFERENCE_POINTS
 
 DST = "deep-sea-treasure-v0"
 MINECART = "minecart-v0"
@@ -89,15 +90,22 @@ def load_runs(algo, env_id=DST, exp_note="", seeds=None):
     return {s: (g[w_cols].to_numpy(), g[r_cols].to_numpy()) for s, g in df.groupby("training_seed")}
 
 
+GRID_SIZE = 1000  # fixed set of equally spaced preferences used for all metrics (paper, Evaluation Protocol)
+REWARD_DIM = {DST: 2, MINECART: 3, FRUIT_TREE: 6}
+
+
+def default_weights(env_id):
+    """Evaluation preferences of the paper protocol, used when no saved runs are available."""
+    return np.array(equally_spaced_weights(dim=REWARD_DIM[env_id], n=GRID_SIZE, seed=1000))
+
+
 def eval_weights(env_id, algo, exp_note=""):
-    """Evaluation preferences saved with the runs; Fruit Tree falls back to the MORL-Baselines grid if there are none."""
+    """Evaluation preferences saved with the runs; if there are no saved runs, the paper's default grid for that environment."""
     try:
         return next(iter(load_runs(algo, env_id, exp_note).values()))[0]
     except FileNotFoundError:
-        if env_id != FRUIT_TREE:
-            raise
-        print("No saved runs found: using equally_spaced_weights(dim=6, n=1000, seed=1000)")
-        return np.array(equally_spaced_weights(dim=6, n=1000, seed=1000))
+        print(f"No saved runs found: using the default evaluation preferences for {env_id}")
+        return default_weights(env_id)
 
 
 def print_controllability(W, R, env_id, gamma):
@@ -118,44 +126,23 @@ def oco_summary(env_id, algo, exp_note=""):
 
 
 def optimal_summary(env_id=DST, gamma=0.99, ref_point=None, algo="gpi", exp_note="clean"):
-    """CLI wrapper: metrics of the optimal policy (Minecart: approximate reference front; Fruit Tree: exact front)."""
-    if env_id == FRUIT_TREE:
-        from morl_baselines.common.pareto import filter_pareto_dominated
-        from morl_baselines.common.performance_indicators import expected_utility, hypervolume, sparsity
+    """CLI wrapper: metrics of the optimal policy (Minecart: approximate reference front). Same code for all environments;
+    evaluation preferences come from the saved CSV if there is one, otherwise the 1000-weight grid."""
+    from morl_baselines.common.pareto import filter_pareto_dominated
+    from morl_baselines.common.performance_indicators import expected_utility, hypervolume, sparsity
 
-        front = reference_front(env_id, gamma)
-        W = eval_weights(env_id, algo, exp_note)
-        ref = np.zeros(front.shape[1]) if ref_point is None else np.asarray(ref_point, dtype=float)
-        nd = filter_pareto_dominated(front.tolist())
+    front = reference_front(env_id, gamma)
+    W = eval_weights(env_id, algo, exp_note)
+    ref = np.asarray(ref_point if ref_point is not None else (REFERENCE_POINTS.get(env_id) or np.zeros(front.shape[1])), dtype=float)
+    nd = filter_pareto_dominated(front.tolist())
 
-        print(f"Optimal policy, exact front (gamma={gamma}, {len(W)} preferences):")
-        print(f"  HV : {hypervolume(ref, nd):.3f}  (reference point {ref.tolist()})")
-        print(f"  SP : {sparsity(nd):.3f}")
-        print(f"  EU : {expected_utility(nd, W.tolist()):.3f}")
-        print(f"  CD : {len(nd)}")
-        print_controllability(W, optimal_returns(front, W), env_id, gamma)
-        return
-
-    if ref_point is None:
-        ref_point = np.array([0.0, -50.0])  # DST
-    if env_id == MINECART:
-        W, _ = next(iter(load_runs(algo, env_id, exp_note).values()))  # evaluation weights of that algorithm
-        print(f"Reference policy, approximate front (gamma={gamma}, {len(W)} preferences):")
-        print_controllability(W, optimal_returns(reference_front(env_id, gamma), W), env_id, gamma)
-        return
-
-    w0 = np.array(equally_spaced_weights(dim=2, n=1000, seed=1000))[:, 0]
-    opt = dst_optimal_metrics(gamma, ref_point, w0)
-
-    print(f"Optimal policy (gamma={gamma}, {len(w0)} preferences):")
-
-    print(f"  HV : {opt['hypervolume']:.3f}")
-    print(f"  SP: {opt['sparsity']:.3f}")
-    print(f"  EUM : {opt['eum']:.3f}")
-    print(f"  CD : {opt['cardinality']:.3f}")
-
-    W = np.column_stack([w0, 1 - w0])
-    print_controllability(W, optimal_returns(reference_front(env_id, gamma), W), env_id, gamma)
+    kind = "Reference policy, approximate front" if env_id == MINECART else "Optimal policy, exact front"
+    print(f"{kind} (gamma={gamma}, {len(W)} preferences):")
+    print(f"  HV : {hypervolume(ref, nd):.3f}  (reference point {ref.tolist()})")
+    print(f"  SP : {sparsity(nd):.3f}")
+    print(f"  EU : {expected_utility(nd, W.tolist()):.3f}")
+    print(f"  CD : {len(nd)}")
+    print_controllability(W, optimal_returns(front, W), env_id, gamma)
 
 
 def normalised_summary(algo, env_id=DST, gamma=0.99, exp_note="", seeds=None):
@@ -224,5 +211,83 @@ def floor_summary(env_id=DST, gamma=0.99, algo="gpi", exp_note="", n_draws=300, 
     print(f"  reference policy                         : {reference_cs:.3f}")
 
 
+def pooled_front(env_id, pool):
+    """Best-known front: non-dominated set of all returns of all seeds of the pooled algorithms.
+    pool: "algo:exp_note,algo:exp_note,..." e.g. "gpi:,envelope:,d3po:default"."""
+    from morl_baselines.common.pareto import filter_pareto_dominated
+
+    entries = pool.split(",") if isinstance(pool, str) else list(pool)
+    returns = []
+    for entry in entries:
+        algo, _, note = str(entry).partition(":")
+        for _, R in load_runs(algo, env_id, note).values():
+            returns.append(R)
+    return np.array(list(filter_pareto_dominated(np.vstack(returns).tolist())))
+
+
+def anchor_values(env_id, gamma, algo, exp_note, ref_point=None, pool=None):
+    """EU and HV of the optimum, the best single fixed solution and a random solution.
+    With pool set, the reference is the best-known (pooled) front instead of the exact / heuristic one."""
+    from morl_baselines.common.pareto import filter_pareto_dominated
+    from morl_baselines.common.performance_indicators import expected_utility, hypervolume, sparsity
+
+    front = pooled_front(env_id, pool) if pool else reference_front(env_id, gamma)
+    W = eval_weights(env_id, algo, exp_note)
+    ref = np.array(ref_point if ref_point is not None else (REFERENCE_POINTS.get(env_id) or np.zeros(front.shape[1])), dtype=float)
+
+    U = W @ front.T  # preferences x solutions
+    nd = filter_pareto_dominated(front.tolist())
+    return {
+        "W": W, "ref": ref, "front": front,
+        "eu_opt": expected_utility(nd, W.tolist()), "eu_const": U.mean(axis=0).max(), "eu_random": U.mean(),
+        "hv_opt": hypervolume(ref, nd), "hv_single": max(hypervolume(ref, [p.tolist()]) for p in front),
+        "cd_ref": len(nd), "sp_ref": sparsity(nd),
+    }
+
+
+def anchors(env_id=DST, gamma=0.99, algo="gpi", exp_note="", ref_point=None, pool=None):
+    """CLI wrapper: scale for reading EU and HV (optimum, best single fixed solution, random solution).
+    pool="gpi:,envelope:,d3po:default" uses the best-known front of those runs instead of the exact / heuristic reference."""
+    from morl_baselines.common.pareto import filter_pareto_dominated
+    from morl_baselines.common.performance_indicators import hypervolume
+
+    a = anchor_values(env_id, gamma, algo, exp_note, ref_point, pool)
+    print(f"Anchors, {env_id} (gamma={gamma}, {len(a['W'])} preferences, reference: {'best-known pooled front' if pool else 'exact / heuristic front'}, {len(a['front'])} solutions):")
+    print(f"  EU : optimum {a['eu_opt']:.3f} | best single fixed {a['eu_const']:.3f} | random {a['eu_random']:.3f}")
+    print(f"       0.1 EU = {100 * 0.1 / (a['eu_opt'] - a['eu_const']):.1f}% of the optimum-minus-fixed gap")
+    print(f"  HV : optimum {a['hv_opt']:.3f} | best single solution {a['hv_single']:.3f}  (reference point {a['ref'].tolist()})")
+
+    print(f"  CD : reference front {a['cd_ref']} solutions | SP : reference front {a['sp_ref']:.3f}")
+
+    nd = filter_pareto_dominated(a["front"].tolist())
+    d = a["front"].shape[1]
+    for r in (0.0, -0.5, -1.0):  # HV optimum for other reference points
+        print(f"  HV optimum at reference point {r} in every objective: {hypervolume(np.full(d, r), nd):.3f}")
+
+
+def scaled_summary(algo, env_id=DST, gamma=0.99, exp_note="", ref_point=None, seeds=None, pool=None):
+    """CLI wrapper: EU and HV of each seed as a share of the gap between the best fixed solution and the optimum."""
+    from morl_baselines.common.pareto import filter_pareto_dominated
+    from morl_baselines.common.performance_indicators import expected_utility, hypervolume
+
+    a = anchor_values(env_id, gamma, algo, exp_note, ref_point, pool)
+    rows = []
+    for seed, (W, R) in load_runs(algo, env_id, exp_note, seeds).items():
+        nd = filter_pareto_dominated(R.tolist())
+        eu, hv = expected_utility(nd, W.tolist()), hypervolume(a["ref"], nd)
+        rows.append({
+            "seed": seed,
+            "eu_scaled": (eu - a["eu_const"]) / (a["eu_opt"] - a["eu_const"]),
+            "hv_scaled": (hv - a["hv_single"]) / (a["hv_opt"] - a["hv_single"]),
+            "hv_share_of_opt": hv / a["hv_opt"],
+            "cd_share_of_ref": len(nd) / a["cd_ref"],  # ratio of set sizes, not overlap with the reference
+        })
+    out = pd.DataFrame(rows)
+
+    print(out.round(3).to_string(index=False))
+    for c in out.columns[1:]:
+        print(f"{c}: {out[c].mean():.3f} ± {out[c].std(ddof=1):.3f}")
+
+
 if __name__ == "__main__":
-    fire.Fire({"optimal": optimal_summary, "oco": oco_summary, "normalised": normalised_summary, "regret": regret_summary, "floor": floor_summary})
+    fire.Fire({"optimal": optimal_summary, "oco": oco_summary, "normalised": normalised_summary, "regret": regret_summary, "floor": floor_summary, "anchors": anchors, "scaled": scaled_summary})
