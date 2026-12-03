@@ -5,6 +5,8 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 from scipy.stats import pearsonr, spearmanr
 
+from morl_baselines.common.weights import equally_spaced_weights
+
 DST_TREASURES = np.array([0.7, 8.2, 11.5, 14.0, 15.1, 16.1, 19.6, 20.3, 22.4, 23.7])
 DST_STEPS = np.array([1, 3, 5, 7, 8, 9, 13, 14, 17, 19])
 
@@ -186,6 +188,63 @@ def evaluate_simplex(
     filepath = f"results/{env.spec.id}/pref_simplex_{algo}_{exp_note}.csv"
     df.to_csv(filepath, mode="a", index=False, header=not Path(filepath).is_file())
 
+    return df
+
+
+def evaluate_weight_set(run_id, seed, agent, algo, env, gamma, n_points=1000, exp_note=""):
+    """
+    Evaluate on a fixed set of preferences for any number of objectives (e.g. Fruit Tree, 6 objectives).
+    Uses the same grid as compute_metrics.py. Saved in the pref_simplex layout (w0..wk, r0..rk).
+    n_points = number of preferences.
+    """
+    algo_lower = algo.lower()
+    is_gpi = "gpi" in algo_lower
+    is_env = "env" in algo_lower
+
+    reward_dim = env.unwrapped.reward_dim
+    weights = np.array(equally_spaced_weights(dim=reward_dim, n=n_points, seed=1000))
+
+    rows = []
+    for k, w in enumerate(weights):
+        if k % 100 == 0:
+            print(f"Evaluating {algo}: preference {k}/{len(weights)}")
+
+        w_tensor = torch.tensor(w, dtype=torch.float32)
+        obs, _ = env.reset()
+        done = False
+        ep_return = np.zeros(reward_dim, dtype=np.float32)
+        discount = 1.0
+
+        while not done:
+            obs_tensor = torch.tensor(obs, dtype=torch.float32)
+            with torch.no_grad():
+                if is_gpi:
+                    action = agent.gpi_action(obs_tensor, w_tensor)
+                elif is_env:
+                    q = agent.q_net(obs_tensor.unsqueeze(0), w_tensor.unsqueeze(0))
+                    action = torch.einsum("bar,r->ba", q, w_tensor).argmax(dim=1).item()
+                else:
+                    action = env.action_space.sample()
+
+            obs, vec_reward, terminated, truncated, _ = env.step(action)
+            ep_return += discount * vec_reward
+            discount *= gamma
+            done = terminated or truncated
+
+        rows.append(
+            {
+                "run_id": run_id,
+                "training_seed": seed,
+                "algo": algo,
+                **{f"w{i}": float(wi) for i, wi in enumerate(w)},
+                **{f"r{i}": float(ri) for i, ri in enumerate(ep_return)},
+            }
+        )
+
+    df = pd.DataFrame(rows)
+    filepath = f"results/{env.spec.id}/pref_simplex_{algo}_{exp_note}.csv"
+    Path(filepath).parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(filepath, mode="a", index=False, header=not Path(filepath).is_file())
     return df
 
 
@@ -601,8 +660,9 @@ def evaluate_preferences(
         )
 
     else:
-        raise ValueError(
-            "evaluate_preferences currently supports only 2 or 3 objectives."
+        # More than 3 objectives (e.g. Fruit Tree): fixed set of n_points preferences, no plots.
+        return evaluate_weight_set(
+            run_id, seed, agent, algo, env, gamma, n_points=n_points, exp_note=exp_note
         )
 
 
@@ -629,8 +689,9 @@ def plot_mean_preferences(
         )
 
     else:
-        raise ValueError(
-            "plot_mean_preferences currently supports only 2 or 3 objectives."
+        print(
+            f"No preference plot for {env.unwrapped.reward_dim} objectives; "
+            "results are saved to CSV only."
         )
 
 
