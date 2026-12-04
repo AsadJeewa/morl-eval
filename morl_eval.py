@@ -79,7 +79,7 @@ def main(
     elif env_id == "minecart-v0":
         gamma = 0.98
     elif env_id == "fruit-tree-v0":
-        gamma = 0.98
+        gamma = 0.99
     elif "mo-reacher" in env_id:
         gamma = 0.99
     else:
