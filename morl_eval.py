@@ -50,6 +50,9 @@ def main(
     net_arch = [int(num_neurons)] * int(num_layers)
     if checkpoint_pattern:
         checkpoint_files = sorted(Path("checkpoints").glob(f"{checkpoint_pattern}.tar"))
+        checkpoint_files = sorted(
+            Path("checkpoints").glob(f"**/{checkpoint_pattern}.tar")
+        )
         assert checkpoint_files, "No checkpoint files found!"
 
     pattern_lower = checkpoint_pattern.lower()
