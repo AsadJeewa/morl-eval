@@ -108,6 +108,14 @@ def eval_weights(env_id, algo, exp_note=""):
         return default_weights(env_id)
 
 
+def get_ref_point(env_id, dim, ref_point=None):
+    """Reference point for HV: the given one, else REFERENCE_POINTS[env_id], else zeros (Fruit Tree)."""
+    if ref_point is not None:
+        return np.asarray(ref_point, dtype=float)
+    ref = REFERENCE_POINTS.get(env_id)
+    return np.zeros(dim) if ref is None else np.asarray(ref, dtype=float)
+
+
 def print_controllability(W, R, env_id, gamma):
     raw = compute_all_controllability_metrics(W, R)
     norm = compute_all_controllability_metrics(W, normalise(R, env_id, gamma))
@@ -133,7 +141,7 @@ def optimal_summary(env_id=DST, gamma=0.99, ref_point=None, algo="gpi", exp_note
 
     front = reference_front(env_id, gamma)
     W = eval_weights(env_id, algo, exp_note)
-    ref = np.asarray(ref_point if ref_point is not None else (REFERENCE_POINTS.get(env_id) or np.zeros(front.shape[1])), dtype=float)
+    ref = get_ref_point(env_id, front.shape[1], ref_point)
     nd = filter_pareto_dominated(front.tolist())
 
     kind = "Reference policy, approximate front" if env_id == MINECART else "Optimal policy, exact front"
@@ -210,6 +218,39 @@ def floor_summary(env_id=DST, gamma=0.99, algo="gpi", exp_note="", n_draws=300, 
     print(f"  best single constant reference solution  : {max(constant_cs):.3f}  (worst {min(constant_cs):.3f})")
     print(f"  reference policy                         : {reference_cs:.3f}")
 
+def random_leaf_hv(env_id=FRUIT_TREE, gamma=0.99, n_weights=(200, 1000), n_draws=300, seed=0):
+    """CLI wrapper: HV of the reference mapping and of a random leaf per preference, as a share of the full-front HV."""
+    from morl_baselines.common.pareto import filter_pareto_dominated
+    from morl_baselines.common.performance_indicators import hypervolume
+
+    front = reference_front(env_id, gamma)
+    ref = get_ref_point(env_id, front.shape[1])
+    full = hypervolume(ref, filter_pareto_dominated(front.tolist()))
+    rng = np.random.default_rng(seed)
+
+    for n in n_weights:
+        W = np.array(equally_spaced_weights(dim=front.shape[1], n=n, seed=1000))
+        leaves = np.unique((W @ front.T).argmax(axis=1))
+        ref_hv = hypervolume(ref, front[leaves].tolist())
+        rand = [hypervolume(ref, front[np.unique(rng.integers(0, len(front), n))].tolist()) / full
+                for _ in range(n_draws)]
+        print(f"{n} preferences: reference reaches {len(leaves)} leaves, HV {ref_hv:.1f} ({100 * ref_hv / full:.1f}%); "
+              f"random leaf per preference: {100 * np.mean(rand):.1f}% of full-front HV (mean of {n_draws} draws)")
+
+def merge_count(R, env_id, gamma, tol=0.02):
+    """Number of non-dominated returns after merging those closer than tol in normalised space (greedy)."""
+    from morl_baselines.common.pareto import filter_pareto_dominated
+    nd = np.array(filter_pareto_dominated(normalise(R, env_id, gamma).tolist()))
+    kept = []
+    for p in nd:
+        if all(np.linalg.norm(p - q) >= tol for q in kept):
+            kept.append(p)
+    return len(kept)
+
+def merged_cd(algo, env_id=MINECART, gamma=0.98, exp_note="", seeds=None, tol=0.02):
+    """CD after merging non-dominated returns closer than tol in normalised space (greedy)."""
+    out = [merge_count(R, env_id, gamma, tol) for _, (W, R) in load_runs(algo, env_id, exp_note, seeds).items()]
+    print(f"{algo}: {np.mean(out):.3f} ± {np.std(out, ddof=1):.3f}  per-seed {out}")
 
 def pooled_front(env_id, pool):
     """Best-known front: non-dominated set of all returns of all seeds of the pooled algorithms.
@@ -233,7 +274,7 @@ def anchor_values(env_id, gamma, algo, exp_note, ref_point=None, pool=None):
 
     front = pooled_front(env_id, pool) if pool else reference_front(env_id, gamma)
     W = eval_weights(env_id, algo, exp_note)
-    ref = np.array(ref_point if ref_point is not None else (REFERENCE_POINTS.get(env_id) or np.zeros(front.shape[1])), dtype=float)
+    ref = get_ref_point(env_id, front.shape[1], ref_point)
 
     U = W @ front.T  # preferences x solutions
     nd = filter_pareto_dominated(front.tolist())
@@ -265,29 +306,157 @@ def anchors(env_id=DST, gamma=0.99, algo="gpi", exp_note="", ref_point=None, poo
         print(f"  HV optimum at reference point {r} in every objective: {hypervolume(np.full(d, r), nd):.3f}")
 
 
-def scaled_summary(algo, env_id=DST, gamma=0.99, exp_note="", ref_point=None, seeds=None, pool=None):
-    """CLI wrapper: EU and HV of each seed as a share of the gap between the best fixed solution and the optimum."""
+def anchor_scaled_summary(algo, env_id=DST, gamma=0.99, exp_note="", ref_point=None, seeds=None, pool=None, cd_tol=None):
+    """CLI wrapper: anchor-scaled table. Each seed's value is mapped to (x - floor) / (optimum - floor), where the floor is
+    the best single fixed reference solution used for every preference (0 = ignores the preference, 1 = optimal):
+    HV, EU, EU_cond (delivered utility), Delta_EU (share of the range lost), CS (normalised returns).
+    CD is (CD - 1) / (CD_ref - 1) (a single solution is the floor) and OCO is divided by the reference OCO (its floor is zero).
+    SP and LS have no natural floor and are not scaled. With pool set, the reference is the best-known (pooled) front."""
     from morl_baselines.common.pareto import filter_pareto_dominated
     from morl_baselines.common.performance_indicators import expected_utility, hypervolume
 
+    runs = load_runs(algo, env_id, exp_note, seeds)
+    if not runs:
+        raise ValueError("No evaluation runs found.")
     a = anchor_values(env_id, gamma, algo, exp_note, ref_point, pool)
+    front, W_ref = a["front"], a["W"]
+
+    # Reference values and floors that need the whole front
+    R_ref = optimal_returns(front, W_ref)
+    cs_ref = cosine_similarity_score(W_ref, normalise(R_ref, env_id, gamma))
+    front_norm = normalise(front, env_id, gamma)
+    cs_const = max(cosine_similarity_score(W_ref, np.tile(p, (len(W_ref), 1))) for p in front_norm)
+    oco_ref = compute_all_controllability_metrics(W_ref, R_ref)["objective_controllability"]
+
+    gaps = {
+        "EU": a["eu_opt"] - a["eu_const"],
+        "HV": a["hv_opt"] - a["hv_single"],
+        "CS": cs_ref - cs_const,
+        "CD": a["cd_ref"] - 1,
+        "OCO": oco_ref,
+    }
+    for name, value in gaps.items():
+        if not np.isfinite(value) or abs(value) < 1e-12:
+            raise ValueError(f"Cannot scale {name}: the range between floor and optimum is {value}.")
+
     rows = []
-    for seed, (W, R) in load_runs(algo, env_id, exp_note, seeds).items():
-        nd = filter_pareto_dominated(R.tolist())
-        eu, hv = expected_utility(nd, W.tolist()), hypervolume(a["ref"], nd)
+    for seed, (W, R) in runs.items():
+        nd = filter_pareto_dominated(np.unique(R, axis=0).tolist())
+        eu = expected_utility(nd, W.tolist())
+        eu_cond = float((W * R).sum(axis=1).mean())
+        hv = hypervolume(a["ref"], nd)
+        cs = compute_all_controllability_metrics(W, normalise(R, env_id, gamma))["preference_controllability"]
+        oco = compute_all_controllability_metrics(W, R)["objective_controllability"]
         rows.append({
             "seed": seed,
-            "eu_scaled": (eu - a["eu_const"]) / (a["eu_opt"] - a["eu_const"]),
-            "hv_scaled": (hv - a["hv_single"]) / (a["hv_opt"] - a["hv_single"]),
+            "hv_scaled": (hv - a["hv_single"]) / gaps["HV"],
+            "eu_scaled": (eu - a["eu_const"]) / gaps["EU"],
+            "cd_scaled": ((merge_count(R, env_id, gamma, cd_tol) if cd_tol else len(nd)) - 1) / gaps["CD"],  # set size relative to the reference front, not overlap with it
+            "eu_cond_scaled": (eu_cond - a["eu_const"]) / gaps["EU"],
+            "gap_scaled": (eu - eu_cond) / gaps["EU"],  # Delta_EU as a share of the optimum-minus-floor range
+            "cs_scaled": (cs - cs_const) / gaps["CS"],
+            "oco_scaled": oco / gaps["OCO"],
             "hv_share_of_opt": hv / a["hv_opt"],
-            "cd_share_of_ref": len(nd) / a["cd_ref"],  # ratio of set sizes, not overlap with the reference
         })
     out = pd.DataFrame(rows)
 
+    print("Anchors (before scaling):")
+    print(f"  EU  optimum {a['eu_opt']:.3f} | best fixed {a['eu_const']:.3f}")
+    print(f"  HV  optimum {a['hv_opt']:.3f} | best single {a['hv_single']:.3f}")
+    print(f"  CS  reference {cs_ref:.3f} | best constant {cs_const:.3f}")
+    print(f"  CD  reference {a['cd_ref']} | OCO reference {oco_ref:.3f}")
+    print()
     print(out.round(3).to_string(index=False))
+    print()
     for c in out.columns[1:]:
         print(f"{c}: {out[c].mean():.3f} ± {out[c].std(ddof=1):.3f}")
 
+def standard_summary(algo, env_id=DST, gamma=0.99, exp_note="", ref_point=None, seeds=None, scaled=False, cd_tol=None):
+    """CLI wrapper: every table metric per seed and mean ± std from the saved pref CSV:
+    HV, EU, EU_cond, utility gap (Delta_EU = EU - EU_cond), SP, CD (non-dominated set) and CS, OCO, LS (all preferences; CS and LS raw and normalised).
+    Set scaled=True for the supplementary table of ratios to the reference."""
+    from morl_baselines.common.pareto import filter_pareto_dominated
+    from morl_baselines.common.performance_indicators import expected_utility, hypervolume, sparsity
+
+    runs = load_runs(algo, env_id, exp_note, seeds)
+    if not runs:
+        raise ValueError("No evaluation runs found.")
+    rows = []
+    for seed, (W, R) in runs.items():
+        ref = get_ref_point(env_id, R.shape[1], ref_point)
+        nd = filter_pareto_dominated(np.unique(R, axis=0).tolist())
+
+        raw = compute_all_controllability_metrics(W, R)
+        norm = compute_all_controllability_metrics(W, normalise(R, env_id, gamma))
+        per_obj = {k.replace("objective_controllability_", "oco_"): v
+                   for k, v in raw.items()
+                   if k.startswith("objective_controllability_") and k.rsplit("_", 1)[-1].isdigit()}
+
+        eu = expected_utility(nd, W.tolist())
+        eu_cond = float((W * R).sum(axis=1).mean())            # (1/N) sum_i w_i . J(w_i)
+
+        rows.append({
+            "seed": seed,
+            "HV": hypervolume(ref, nd), 
+            "EU": eu,
+            "EU_cond": eu_cond,
+            "Delta_EU": eu - eu_cond,                          # utility gap
+            "SP": sparsity(nd), 
+            "CD": merge_count(R, env_id, gamma, cd_tol) if cd_tol else len(nd),
+            "CS": raw["preference_controllability"], 
+            "CS_norm": norm["preference_controllability"],
+            "OCO": float(np.nanmean(list(per_obj.values()))),
+            "LS": raw["local_sensitivity"], 
+            "LS_norm": norm["local_sensitivity"],
+            **per_obj,
+        })
+    out = pd.DataFrame(rows)
+
+    if scaled:
+        # Supplementary table: ratios to the exact / heuristic reference.
+        # This is distinct from the anchor-based scaling in anchor_scaled_summary().
+        front = reference_front(env_id, gamma)
+        nd_ref = filter_pareto_dominated(front.tolist())
+        ref = get_ref_point(env_id, front.shape[1], ref_point)
+        W_ref = next(iter(runs.values()))[0]
+        # All seeds must use the same preferences (order may differ).
+        order = lambda W: W[np.lexsort(W.T)]
+        for W, _ in runs.values():
+            if W.shape != W_ref.shape or not np.allclose(order(W), order(W_ref), rtol=0, atol=1e-12):
+                raise ValueError("Scaled table requires identical evaluation preferences across seeds.")
+        R_ref = optimal_returns(front, W_ref)
+        raw_ref = compute_all_controllability_metrics(W_ref, R_ref)
+        norm_ref = compute_all_controllability_metrics(W_ref, normalise(R_ref, env_id, gamma))
+        ref_oco = [v for k, v in raw_ref.items()
+                   if k.startswith("objective_controllability_") and k.rsplit("_", 1)[-1].isdigit()]
+        reference = {
+            "HV": hypervolume(ref, nd_ref),
+            "EU": expected_utility(nd_ref, W_ref.tolist()),
+            "SP": sparsity(nd_ref),
+            "CD": len(nd_ref),
+            "CS_norm": norm_ref["preference_controllability"],
+            "OCO": float(np.nanmean(ref_oco)),
+            "LS_norm": norm_ref["local_sensitivity"],
+        }
+        for metric, value in reference.items():
+            if not np.isfinite(value) or value == 0:
+                raise ValueError(f"Cannot scale {metric}: reference value is {value}.")
+            out[metric] = out[metric] / value
+        # Delta_EU is omitted because its reference value is zero.
+        out = out[["seed", *reference.keys()]]
+        print("Reference values (before scaling):")
+        for metric, value in reference.items():
+            print(f"{metric}: {value:.9g}")
+        print()
+
+    print(out.round(3).to_string(index=False))
+    print()
+    for c in out.columns[1:]:
+        print(f"{c}: {out[c].mean():.3f} ± {out[c].std(ddof=1):.3f}")
+
+def scaled_summary(algo, env_id=DST, gamma=0.99, exp_note="", ref_point=None, seeds=None, cd_tol=None):
+    """Supplementary table: each metric divided by its reference value."""
+    return standard_summary(algo, env_id, gamma, exp_note, ref_point, seeds, scaled=True, cd_tol=cd_tol)
 
 if __name__ == "__main__":
-    fire.Fire({"optimal": optimal_summary, "oco": oco_summary, "normalised": normalised_summary, "regret": regret_summary, "floor": floor_summary, "anchors": anchors, "scaled": scaled_summary})
+    fire.Fire({"optimal": optimal_summary, "oco": oco_summary, "normalised": normalised_summary, "regret": regret_summary, "floor": floor_summary,"random_leaf_hv": random_leaf_hv, "merged_cd": merged_cd, "anchors": anchors, "scaled": scaled_summary, "anchor_scaled": anchor_scaled_summary, "standard": standard_summary})
