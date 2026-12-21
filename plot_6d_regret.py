@@ -19,9 +19,9 @@ GAMMA = 0.99   # discount factor of the reference front
 N_OBJ = 6
 SLICE = (0, 1)  # pair of preference weights used for the 2-D slice plot
 
-# method -> suffix of results/fruit-tree-v0/pref_simplex_<suffix>.csv
+# method -> suffix of results/fruit-tree-v0/pref_ftn_<suffix>.csv
 # (a method whose file is missing is skipped)
-ALGOS = {"D3PO": "d3po_default", "GPI-LS": "gpi_", "Envelope": "envelope_"}
+ALGOS = {"D3PO": "d3po_clean", "GPI-LS": "gpi_clean", "Envelope": "envelope_clean"}
 
 output_dir = Path(f"results/{ENV}/png")
 output_dir.mkdir(parents=True, exist_ok=True)
@@ -45,7 +45,7 @@ r_cols = [f"r{i}" for i in range(N_OBJ)]
 # Per-preference regret, optimal leaf and realised leaf for each method
 runs = {}
 for method, suffix in ALGOS.items():
-    path = Path(f"results/{ENV}/pref_simplex_{suffix}.csv")
+    path = Path(f"results/{ENV}/pref_ftn_{suffix}.csv")
     if not path.is_file():
         print(f"Skipping {method}: {path} not found")
         continue
@@ -78,7 +78,7 @@ for method, suffix in ALGOS.items():
     runs[method] = pd.concat(parts, ignore_index=True)
 
 if not runs:
-    raise SystemExit("No pref_simplex files found.")
+    raise SystemExit("No pref_ftn files found.")
 
 for method, d in runs.items():
     per_seed = d.groupby("seed")[["regret", "agree"]].mean()
