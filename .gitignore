@@ -3,3 +3,5 @@
 *.pyc
 *.csv
 *.Identifier
+*.npy 
+*.TMP
