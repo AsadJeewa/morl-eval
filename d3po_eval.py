@@ -110,7 +110,7 @@ def save_seed_metrics(env_id, training_seed, weights, returns, exp_note):
     front = list(filter_pareto_dominated(returns.tolist()))
     metrics = {
         "seed": training_seed,
-        "hv": hypervolume(REFERENCE_POINTS[env_id], front),
+        "hv": hypervolume(np.asarray(REFERENCE_POINTS[env_id], dtype=float), front),
         "sparsity": sparsity(front),
         "eum": expected_utility(front, weights),
         "cardinality": len(front),

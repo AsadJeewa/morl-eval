@@ -94,7 +94,7 @@ def main(
     else:
         print("No ref point. Please use an existing environment")
         exit()
-    ref_point = REFERENCE_POINTS.get(env_id)
+    ref_point = np.asarray(REFERENCE_POINTS[env_id], dtype=float)
     env = mo_gym.make(env_id, **kwargs)
     env = MORecordEpisodeStatistics(env, gamma=gamma)
     if record_video:
