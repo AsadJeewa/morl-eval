@@ -730,3 +730,28 @@ def plot_correlations(env, algo, all_weights, all_returns, exp_note=""):
     plt.tight_layout()
     plt.savefig(f"results/{env.spec.id}/weight_return_scatter_{algo}_{exp_note}.png")
     plt.close()
+
+    # ---- Add to the end of plot_utils.py (shared plotting style: one colour and one order per method) ----
+
+METHOD_ORDER = ["D3PO", "GPI-LS", "Envelope"]  # same order as the table columns
+METHOD_COLOURS = {"D3PO": "C0", "GPI-LS": "C1", "Envelope": "C2"}
+METHOD_LABELS = {"D3PO": r"D$^3$PO", "GPI-LS": "GPI-LS", "Envelope": "Envelope"}
+
+
+def legend_in_method_order(ax, first=()):
+    """Legend with the labels in `first` (e.g. a reference front) on top, then D3PO, GPI-LS, Envelope."""
+    handles, labels = ax.get_legend_handles_labels()
+    order = list(first) + [METHOD_LABELS[m] for m in METHOD_ORDER]
+    ranked = sorted(zip(labels, handles), key=lambda lh: order.index(lh[0]) if lh[0] in order else len(order))
+    ax.legend([h for _, h in ranked], [l for l, _ in ranked])
+
+
+def keep_last_run_per_seed(df):
+    """Keep only the rows of the last run of each training seed."""
+    last_runs = (
+        df[["training_seed", "run_id"]]
+        .drop_duplicates()
+        .groupby("training_seed", as_index=False)
+        .tail(1)
+    )
+    return df.merge(last_runs, on=["training_seed", "run_id"], how="inner")
