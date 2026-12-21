@@ -9,5 +9,6 @@ scipy==1.17.1
 tqdm==4.67.3
 moviepy==2.2.1
 pycddlib==2.1.6
+pymoo==0.6.2
 -e git+https://github.com/AsadJeewa/MO-Gymnasium.git#egg=mo_gymnasium
 -e git+https://github.com/AsadJeewa/morl-baselines.git#egg=morl_baselines
