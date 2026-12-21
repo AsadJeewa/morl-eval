@@ -1,10 +1,6 @@
 import numpy as np
 from scipy.stats import spearmanr
-from morl_baselines.common.pareto import filter_pareto_dominated
-from morl_baselines.common.performance_indicators import hypervolume, sparsity, expected_utility
 
-DST_TREASURES = np.array([0.7, 8.2, 11.5, 14.0, 15.1, 16.1, 19.6, 20.3, 22.4, 23.7])
-DST_STEPS = np.array([1, 3, 5, 7, 8, 9, 13, 14, 17, 19])
 
 def compute_controllability(weights, returns):
     """
@@ -71,6 +67,7 @@ def compute_all_controllability_metrics(weights, returns):
 
     return result
 
+
 def normalize_returns(returns, min_r=None, max_r=None):
     """
     Normalise each objective independently to [0,1].
@@ -82,20 +79,3 @@ def normalize_returns(returns, min_r=None, max_r=None):
     if max_r is None:
         max_r = returns.max(axis=0)
     return (returns - min_r) / (max_r - min_r + 1e-8)
-
-def dst_optimal_metrics(gamma, ref_point, w0):                      # w0 = your evaluation weights
-    front = np.column_stack([gamma**(DST_STEPS-1)*DST_TREASURES, -(1-gamma**DST_STEPS)/(1-gamma)])
-    W = np.column_stack([w0, 1 - w0])
-    R = front[np.argmax(W @ front.T, axis=1)]        # oracle returns per preference
-    filtered_front = list(filter_pareto_dominated(R.tolist()))
-    metrics = {}
-    metrics["hypervolume"] = hypervolume(ref_point, filtered_front)
-    metrics["sparsity"] = sparsity(filtered_front)
-    metrics["eum"] = expected_utility(filtered_front, W)
-    metrics["cardinality"] = len(filtered_front)
-
-    ctrl_results = compute_all_controllability_metrics(W, R)
-    metrics["preference_controllability"] = ctrl_results["preference_controllability"]
-    metrics["objective_controllability"] = ctrl_results["objective_controllability"]
-    metrics["local_sensitivity"] = ctrl_results["local_sensitivity"]
-    return metrics

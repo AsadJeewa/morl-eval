@@ -14,13 +14,14 @@ DST_STEPS = np.array([1, 3, 5, 7, 8, 9, 13, 14, 17, 19])
 RESULTS_DIR = Path("results/deep-sea-treasure-v0")
 NO_TREASURE_TOL = 1e-3  # a return further than this from every treasure return counts as "no treasure collected"
 
+
 def get_dst_treasure_returns(gamma):
     treasure_returns = gamma ** (DST_STEPS - 1) * DST_TREASURES
 
     if gamma == 1.0:
         time_returns = -DST_STEPS.astype(float)
     else:
-        time_returns = -(1 - gamma ** DST_STEPS) / (1 - gamma)
+        time_returns = -(1 - gamma**DST_STEPS) / (1 - gamma)
 
     return np.column_stack((treasure_returns, time_returns))
 
@@ -47,7 +48,7 @@ def convert_gamma(df, source_gamma, target_gamma):
         converted_r1 = -steps.astype(float)
     else:
         converted_r0 = (target_gamma ** (steps - 1)) * undiscounted_treasure
-        converted_r1 = -(1.0 - target_gamma ** steps) / (1.0 - target_gamma)
+        converted_r1 = -(1.0 - target_gamma**steps) / (1.0 - target_gamma)
 
     df["r0"] = converted_r0
     df["r1"] = converted_r1
@@ -61,10 +62,7 @@ def load_and_convert(filename, source_gamma, target_gamma):
 
 
 def per_seed_returns(df):
-    return (
-        df.groupby(["training_seed", "t"], as_index=False)[["r0", "r1"]]
-        .mean()
-    )
+    return df.groupby(["training_seed", "t"], as_index=False)[["r0", "r1"]].mean()
 
 
 def aggregate_runs(per_seed):
@@ -96,18 +94,22 @@ def compute_regret(per_seed, gamma):
     df["regret"] = optimal_utility(t, gamma) - utility
 
     grouped = df.groupby("t")["regret"]
-    out = pd.DataFrame({
-        "t": grouped.mean().index,
-        "regret_mean": grouped.mean().values,
-        "regret_std": grouped.std(ddof=0).fillna(0.0).values,
-    })
+    out = pd.DataFrame(
+        {
+            "t": grouped.mean().index,
+            "regret_mean": grouped.mean().values,
+            "regret_std": grouped.std(ddof=0).fillna(0.0).values,
+        }
+    )
     return out.sort_values("t")
 
 
 def mean_regret_all_rows(df, gamma):
     """Mean regret over every evaluation preference (repeated preferences counted each time), averaged over seeds."""
     t = df["t"].to_numpy()
-    regret = optimal_utility(t, gamma) - (t * df["r0"].to_numpy() + (1.0 - t) * df["r1"].to_numpy())
+    regret = optimal_utility(t, gamma) - (
+        t * df["r0"].to_numpy() + (1.0 - t) * df["r1"].to_numpy()
+    )
     return pd.Series(regret).groupby(df["training_seed"].to_numpy()).mean().mean()
 
 
@@ -116,17 +118,23 @@ def nearest_treasure_index(r0, r1, gamma):
     treasure_returns = get_dst_treasure_returns(gamma)
     points = np.column_stack([r0, r1])
     dists = np.linalg.norm(points[:, None, :] - treasure_returns[None, :, :], axis=2)
-    return np.where(dists.min(axis=1) <= NO_TREASURE_TOL, np.argmin(dists, axis=1) + 1, 0)
+    return np.where(
+        dists.min(axis=1) <= NO_TREASURE_TOL, np.argmin(dists, axis=1) + 1, 0
+    )
 
 
 def compute_partition(per_seed, gamma):
     """Partition per seed (not of the seed-mean return, which can match a treasure that no seed reaches)."""
-    idx = nearest_treasure_index(per_seed["r0"].to_numpy(), per_seed["r1"].to_numpy(), gamma)
-    return pd.DataFrame({
-        "training_seed": per_seed["training_seed"].to_numpy(),
-        "t": per_seed["t"].to_numpy(),
-        "treasure_idx": idx,
-    })
+    idx = nearest_treasure_index(
+        per_seed["r0"].to_numpy(), per_seed["r1"].to_numpy(), gamma
+    )
+    return pd.DataFrame(
+        {
+            "training_seed": per_seed["training_seed"].to_numpy(),
+            "t": per_seed["t"].to_numpy(),
+            "treasure_idx": idx,
+        }
+    )
 
 
 def optimal_partition(t, gamma):
@@ -197,8 +205,16 @@ def safe_name(label):
 
 
 def save_individual_plots(
-    label, mean_df, std_df, regret_df, partition_df, color,
-    optimal_t, gamma, out_dir, symlog_regret=True,
+    label,
+    mean_df,
+    std_df,
+    regret_df,
+    partition_df,
+    color,
+    optimal_t,
+    gamma,
+    out_dir,
+    symlog_regret=True,
 ):
     """Save preference line, regret and partition plots for ONE algorithm."""
     name = safe_name(label)
@@ -216,8 +232,22 @@ def save_individual_plots(
     ax.fill_between(t, r1 - s1, r1 + s1, color=color, alpha=0.15)
 
     optimal_returns = optimal_line(optimal_t, gamma)
-    ax.plot(optimal_t, optimal_returns[:, 0], color="black", linestyle=":", linewidth=2, label="Optimal Obj 0")
-    ax.plot(optimal_t, optimal_returns[:, 1], color="black", linestyle="-.", linewidth=2, label="Optimal Obj 1")
+    ax.plot(
+        optimal_t,
+        optimal_returns[:, 0],
+        color="black",
+        linestyle=":",
+        linewidth=2,
+        label="Optimal Obj 0",
+    )
+    ax.plot(
+        optimal_t,
+        optimal_returns[:, 1],
+        color="black",
+        linestyle="-.",
+        linewidth=2,
+        label="Optimal Obj 1",
+    )
     ax.set_xlabel(r"Treasure value weight $w_0$")
     ax.set_ylabel("Return")
     ax.set_title(rf"{label}: Mean Preference Line ($\gamma={gamma}$)")
@@ -243,8 +273,12 @@ def save_individual_plots(
     fig, ax = plt.subplots(figsize=(8, 5))
     plot_partition(ax, partition_df, color)
     ax.step(
-        optimal_t, optimal_partition(optimal_t, gamma),
-        where="mid", color="black", linestyle="--", linewidth=2,
+        optimal_t,
+        optimal_partition(optimal_t, gamma),
+        where="mid",
+        color="black",
+        linestyle="--",
+        linewidth=2,
     )
     ax.set_xlabel(r"Treasure value weight $w_0$")
     set_partition_axis(ax)
@@ -273,7 +307,9 @@ def main():
     parser.add_argument("--output_dir", default="results/deep-sea-treasure-v0")
     parser.add_argument("--tag", default="together_common_gamma")
     parser.add_argument(
-        "--symlog_regret", action=argparse.BooleanOptionalAction, default=True,
+        "--symlog_regret",
+        action=argparse.BooleanOptionalAction,
+        default=True,
         help="plot regret on a symmetric log axis (default); use --no-symlog_regret for a linear axis",
     )
 
@@ -312,13 +348,17 @@ def main():
             "Last runs:",
             df[["training_seed", "run_id"]].drop_duplicates().to_dict("records"),
         )
-        print(f"{label}: mean regret = {mean_regret_all_rows(df, args.target_gamma):.4f}")
+        print(
+            f"{label}: mean regret = {mean_regret_all_rows(df, args.target_gamma):.4f}"
+        )
 
-    # ---- CSVs (all algorithms together) ----
+    # Load results
     out_dir.mkdir(parents=True, exist_ok=True)
     pd.concat(pref_rows).to_csv(out_dir / f"pref_lines_{args.tag}.csv", index=False)
     pd.concat(regret_rows).to_csv(out_dir / f"regret_{args.tag}.csv", index=False)
-    pd.concat(partition_rows).to_csv(out_dir / f"partitions_{args.tag}.csv", index=False)
+    pd.concat(partition_rows).to_csv(
+        out_dir / f"partitions_{args.tag}.csv", index=False
+    )
 
     optimal_t = np.linspace(0.0, 1.0, 1000)
 
@@ -328,8 +368,22 @@ def main():
         plot_pref_line(ax, mean_df, std_df, label, color)
 
     optimal_returns = optimal_line(optimal_t, args.target_gamma)
-    ax.plot(optimal_t, optimal_returns[:, 0], color="black", linestyle="--", linewidth=2, label="Optimal Obj 0")
-    ax.plot(optimal_t, optimal_returns[:, 1], color="black", linestyle="--", linewidth=2, label="Optimal Obj 1")
+    ax.plot(
+        optimal_t,
+        optimal_returns[:, 0],
+        color="black",
+        linestyle="--",
+        linewidth=2,
+        label="Optimal Obj 0",
+    )
+    ax.plot(
+        optimal_t,
+        optimal_returns[:, 1],
+        color="black",
+        linestyle="--",
+        linewidth=2,
+        label="Optimal Obj 1",
+    )
     ax.set_xlabel(r"Treasure value weight $w_0$")
     ax.set_ylabel("Return")
     ax.set_title(rf"Mean Preference Line ($\gamma={args.target_gamma}$)")
@@ -358,8 +412,13 @@ def main():
     for label, _, _, _, partition_df, color in results:
         plot_partition(ax, partition_df, color, label=label)
     ax.step(
-        optimal_t, optimal_partition(optimal_t, args.target_gamma),
-        where="mid", color="black", linestyle="--", linewidth=2, label="Optimal",
+        optimal_t,
+        optimal_partition(optimal_t, args.target_gamma),
+        where="mid",
+        color="black",
+        linestyle="--",
+        linewidth=2,
+        label="Optimal",
     )
     ax.set_xlabel(r"Treasure value weight $w_0$")
     set_partition_axis(ax)
@@ -371,8 +430,16 @@ def main():
     # ---- 4. Individual per-algorithm plots ----
     for label, mean_df, std_df, regret_df, partition_df, color in results:
         save_individual_plots(
-            label, mean_df, std_df, regret_df, partition_df, color,
-            optimal_t, args.target_gamma, out_dir, symlog_regret=args.symlog_regret,
+            label,
+            mean_df,
+            std_df,
+            regret_df,
+            partition_df,
+            color,
+            optimal_t,
+            args.target_gamma,
+            out_dir,
+            symlog_regret=args.symlog_regret,
         )
 
 

@@ -10,6 +10,11 @@ from morl_baselines.common.weights import equally_spaced_weights
 DST_TREASURES = np.array([0.7, 8.2, 11.5, 14.0, 15.1, 16.1, 19.6, 20.3, 22.4, 23.7])
 DST_STEPS = np.array([1, 3, 5, 7, 8, 9, 13, 14, 17, 19])
 
+METHOD_ORDER = ["D3PO", "GPI-LS", "Envelope"]  # same order as the table columns
+METHOD_COLOURS = {"D3PO": "C0", "GPI-LS": "C1", "Envelope": "C2"}
+METHOD_LABELS = {"D3PO": r"D$^3$PO", "GPI-LS": "GPI-LS", "Envelope": "Envelope"}
+
+
 def get_dst_treasure_returns(gamma):
 
     treasure_returns = gamma ** (DST_STEPS - 1) * DST_TREASURES
@@ -21,22 +26,6 @@ def get_dst_treasure_returns(gamma):
 
     return np.column_stack((treasure_returns, time_returns))
 
-def convert_dst_to_outcomes(mean_returns, gamma):
-    treasure_returns = get_dst_treasure_returns(gamma)
-
-    distances = np.linalg.norm(
-        mean_returns[:, None, :] - treasure_returns[None, :, :],
-        axis=2,
-    )
-
-    treasure_indices = np.argmin(distances, axis=1)
-
-    return np.column_stack(
-        [
-            DST_TREASURES[treasure_indices],
-            -DST_STEPS[treasure_indices],
-        ]
-    )
 
 def sample_line(n_points):
     return np.linspace(0, 1, n_points)
@@ -191,7 +180,9 @@ def evaluate_simplex(
     return df
 
 
-def evaluate_weight_set(run_id, seed, agent, algo, env, gamma, n_points=1000, exp_note=""):
+def evaluate_weight_set(
+    run_id, seed, agent, algo, env, gamma, n_points=1000, exp_note=""
+):
     """
     Evaluate on a fixed set of preferences for any number of objectives (e.g. Fruit Tree, 6 objectives).
     Uses the same grid as compute_metrics.py. Saved in the pref_simplex layout (w0..wk, r0..rk).
@@ -302,9 +293,7 @@ def plot_mean_line(weights, mean_returns, std_returns, algo, env, gamma, exp_not
             )
 
     plt.xlabel(
-        "Treasure value weight $w_0$"
-        if "deep-sea-treasure" in env_id
-        else "t (w0)"
+        "Treasure value weight $w_0$" if "deep-sea-treasure" in env_id else "t (w0)"
     )
     plt.ylabel("Return")
     plt.title("Mean Preference Line")
@@ -312,23 +301,23 @@ def plot_mean_line(weights, mean_returns, std_returns, algo, env, gamma, exp_not
     plt.grid(True)
     plt.tight_layout()
 
-    plt.savefig(
-        f"results/{env_id}/pref_line_{algo}_{exp_note}_mean.png"
-    )
+    plt.savefig(f"results/{env_id}/pref_line_{algo}_{exp_note}_mean.png")
 
     plt.close()
 
     if mean_returns.shape[1] == 2 and "deep-sea-treasure" in env_id:
         distances = np.linalg.norm(
-            mean_returns[:, None, :]
-            - treasure_returns[None, :, :],
+            mean_returns[:, None, :] - treasure_returns[None, :, :],
             axis=2,
         )
 
-        learned_treasures = np.argmin(
-            distances,
-            axis=1,
-        ) + 1
+        learned_treasures = (
+            np.argmin(
+                distances,
+                axis=1,
+            )
+            + 1
+        )
 
         plt.figure(figsize=(7, 4))
 
@@ -359,16 +348,16 @@ def plot_mean_line(weights, mean_returns, std_returns, algo, env, gamma, exp_not
         plt.grid(axis="x", alpha=0.3)
         plt.tight_layout()
 
-        plt.savefig(
-            f"results/{env_id}/pref_partition_{algo}_{exp_note}_mean.png"
-        )
+        plt.savefig(f"results/{env_id}/pref_partition_{algo}_{exp_note}_mean.png")
 
         plt.close()
 
-        weights_line = np.column_stack([
-            t,
-            1.0 - t,
-        ])
+        weights_line = np.column_stack(
+            [
+                t,
+                1.0 - t,
+            ]
+        )
 
         optimal_utility = np.max(
             weights_line @ treasure_returns.T,
@@ -380,10 +369,7 @@ def plot_mean_line(weights, mean_returns, std_returns, algo, env, gamma, exp_not
             axis=1,
         )
 
-        regret = (
-            optimal_utility
-            - learned_utility
-        )
+        regret = optimal_utility - learned_utility
 
         plt.figure(figsize=(7, 4))
 
@@ -397,16 +383,16 @@ def plot_mean_line(weights, mean_returns, std_returns, algo, env, gamma, exp_not
         plt.grid(True)
         plt.tight_layout()
 
-        plt.savefig(
-            f"results/{env_id}/pref_regret_{algo}_{exp_note}_mean.png"
-        )
+        plt.savefig(f"results/{env_id}/pref_regret_{algo}_{exp_note}_mean.png")
 
         plt.close()
 
-        outcome_returns = np.column_stack([
-            DST_TREASURES[learned_treasures - 1],
-            -DST_STEPS[learned_treasures - 1],
-        ])
+        outcome_returns = np.column_stack(
+            [
+                DST_TREASURES[learned_treasures - 1],
+                -DST_STEPS[learned_treasures - 1],
+            ]
+        )
 
         plt.figure(figsize=(7, 5))
 
@@ -428,9 +414,7 @@ def plot_mean_line(weights, mean_returns, std_returns, algo, env, gamma, exp_not
         plt.grid(True)
         plt.tight_layout()
 
-        plt.savefig(
-            f"results/{env_id}/pref_line_{algo}_{exp_note}_outcome_space.png"
-        )
+        plt.savefig(f"results/{env_id}/pref_line_{algo}_{exp_note}_outcome_space.png")
 
         plt.close()
 
@@ -605,9 +589,7 @@ def plot_mean_simplex(
         _decorate_axis(axes[1])
 
         plt.colorbar(sc, ax=axes, label="Reference solution index")
-        plt.savefig(
-            f"results/{env_id}/pref_partition_{algo}_{exp_note}_mean.png"
-        )
+        plt.savefig(f"results/{env_id}/pref_partition_{algo}_{exp_note}_mean.png")
         plt.close()
 
         reference_utility = np.max(weights @ reference_front.T, axis=1)
@@ -629,41 +611,8 @@ def plot_mean_simplex(
         plt.colorbar(sc, ax=ax, label="Reference-front regret")
 
         plt.tight_layout()
-        plt.savefig(
-            f"results/{env_id}/pref_regret_{algo}_{exp_note}_mean.png"
-        )
+        plt.savefig(f"results/{env_id}/pref_regret_{algo}_{exp_note}_mean.png")
         plt.close()
-
-def evaluate_preferences(
-    run_id, seed, agent, env, algo, gamma, n_points=50, exp_note="", right_angled=True
-):
-    """
-    Evaluate one training seed and return the preference/return DataFrame.
-    Plotting across seeds is handled separately by plot_mean_preferences().
-    """
-    if env.unwrapped.reward_dim == 2:
-        return evaluate_line(
-            run_id, seed, agent, algo, env, gamma, n_points=n_points, exp_note=exp_note
-        )
-
-    elif env.unwrapped.reward_dim == 3:
-        return evaluate_simplex(
-            run_id,
-            seed,
-            agent,
-            algo,
-            env,
-            gamma,
-            n_points=n_points,
-            exp_note=exp_note,
-            right_angled=right_angled,
-        )
-
-    else:
-        # More than 3 objectives (e.g. Fruit Tree): fixed set of n_points preferences, no plots.
-        return evaluate_weight_set(
-            run_id, seed, agent, algo, env, gamma, n_points=n_points, exp_note=exp_note
-        )
 
 
 def plot_mean_preferences(
@@ -673,9 +622,7 @@ def plot_mean_preferences(
     Plot aggregate preference-response results using the single evaluation pass.
     """
     if env.unwrapped.reward_dim == 2:
-        plot_mean_line(
-            weights, mean_returns, std_returns, algo, env, gamma, exp_note
-        )
+        plot_mean_line(weights, mean_returns, std_returns, algo, env, gamma, exp_note)
     elif env.unwrapped.reward_dim == 3:
         plot_mean_simplex(
             weights,
@@ -695,54 +642,14 @@ def plot_mean_preferences(
         )
 
 
-def plot_correlations(env, algo, all_weights, all_returns, exp_note=""):
-    num_obj = all_returns.shape[1]
-
-    print("\n=== Correlations ===")
-
-    for obj in range(num_obj):
-        p_corr, _ = pearsonr(all_weights[:, obj], all_returns[:, obj])
-        s_corr, _ = spearmanr(all_weights[:, obj], all_returns[:, obj])
-
-        print(f"Obj {obj} | Pearson: {p_corr:.3f} | Spearman: {s_corr:.3f}")
-
-    fig, axes = plt.subplots(1, num_obj, figsize=(5 * num_obj, 4))
-
-    if num_obj == 1:
-        axes = [axes]
-
-    for i in range(num_obj):
-        x = all_weights[:, i]
-        y = all_returns[:, i]
-
-        axes[i].scatter(x, y)
-
-        coeffs = np.polyfit(x, y, 1)
-        line = np.poly1d(coeffs)
-
-        xs = np.linspace(x.min(), x.max(), 100)
-        axes[i].plot(xs, line(xs))
-
-        axes[i].set_xlabel(f"w[{i}]")
-        axes[i].set_ylabel(f"r[{i}]")
-        axes[i].set_title(f"Obj {i}")
-
-    plt.tight_layout()
-    plt.savefig(f"results/{env.spec.id}/weight_return_scatter_{algo}_{exp_note}.png")
-    plt.close()
-
-    # ---- Add to the end of plot_utils.py (shared plotting style: one colour and one order per method) ----
-
-METHOD_ORDER = ["D3PO", "GPI-LS", "Envelope"]  # same order as the table columns
-METHOD_COLOURS = {"D3PO": "C0", "GPI-LS": "C1", "Envelope": "C2"}
-METHOD_LABELS = {"D3PO": r"D$^3$PO", "GPI-LS": "GPI-LS", "Envelope": "Envelope"}
-
-
 def legend_in_method_order(ax, first=()):
     """Legend with the labels in `first` (e.g. a reference front) on top, then D3PO, GPI-LS, Envelope."""
     handles, labels = ax.get_legend_handles_labels()
     order = list(first) + [METHOD_LABELS[m] for m in METHOD_ORDER]
-    ranked = sorted(zip(labels, handles), key=lambda lh: order.index(lh[0]) if lh[0] in order else len(order))
+    ranked = sorted(
+        zip(labels, handles),
+        key=lambda lh: order.index(lh[0]) if lh[0] in order else len(order),
+    )
     ax.legend([h for _, h in ranked], [l for l, _ in ranked])
 
 

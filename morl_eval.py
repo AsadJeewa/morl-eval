@@ -14,7 +14,11 @@ from tqdm import tqdm
 from morl_baselines.common.weights import equally_spaced_weights
 from morl_baselines.multi_policy.envelope.envelope import Envelope
 from morl_baselines.common.pareto import filter_pareto_dominated
-from morl_baselines.common.performance_indicators import hypervolume, sparsity, expected_utility
+from morl_baselines.common.performance_indicators import (
+    hypervolume,
+    sparsity,
+    expected_utility,
+)
 from morl_baselines.multi_policy.gpi_pd.gpi_pd import GPIPD
 
 from plot_utils import plot_mean_preferences
@@ -23,9 +27,10 @@ from eval_utils import compute_all_controllability_metrics
 REFERENCE_POINTS = {
     "deep-sea-treasure-v0": [0.0, -50.0],
     "minecart-v0": [-1.0, -1.0, -200.0],
-    "fruit-tree-v0": np.zeros(6), 
-    "mo-reacher-v4": [-50,-50,-50,-50]
+    "fruit-tree-v0": np.zeros(6),
+    "mo-reacher-v4": [-50, -50, -50, -50],
 }
+
 
 def main(
     algo: str,
@@ -73,6 +78,7 @@ def main(
 
     if ref_point is not None:
         import ast
+
         ref_point = np.array(ast.literal_eval(ref_point))
     elif env_id == "deep-sea-treasure-v0":
         gamma = 0.99
@@ -96,13 +102,11 @@ def main(
             env,
             video_folder=video_dir,
             episode_trigger=lambda ep: True,
-            #  episode_trigger=lambda e: e % 1000 == 0
         )
 
     obs, info = env.reset()
     done = False
     envelope = True
-    # base_env = get_base_env(env.env)
     num_obj = env.unwrapped.reward_dim
     device = "cuda" if torch.cuda.is_available() else "cpu"
     agent = None
@@ -145,8 +149,6 @@ def main(
             gpi_pd = config.get("gpi_pd", False)
             use_gpi = config.get("use_gpi", True)
             per = config.get("per", gpi_pd)
-            # layer_norm = config.get("layer_norm", layer_norm)
-            # drop_rate = config.get("drop_rate", drop_rate)
             agent = GPIPD(
                 env,
                 net_arch=net_arch,
@@ -155,8 +157,6 @@ def main(
                 use_gpi=use_gpi,
                 per=per,
                 dyna=gpi_pd,
-                # layer_norm=layer_norm,
-                # drop_rate=drop_rate,
                 log=False,
                 device=device,
             )
@@ -182,7 +182,7 @@ def main(
             algo=algo,
             num_eval_episodes=num_eval_episodes,
             device=device,
-            gamma=gamma
+            gamma=gamma,
         )
         filtered_front = list(filter_pareto_dominated(all_returns.tolist()))
         hv = hypervolume(ref_point, filtered_front)
@@ -190,21 +190,32 @@ def main(
         eum = expected_utility(filtered_front, all_weights)
         card = len(filtered_front)
 
-        print(f"HV: {hv:.4f} | Sparsity: {sp:.4f} | EUM: {eum:.4f} | Cardinality: {card}")
+        print(
+            f"HV: {hv:.4f} | Sparsity: {sp:.4f} | EUM: {eum:.4f} | Cardinality: {card}"
+        )
 
         ctrl_metrics = compute_all_controllability_metrics(all_weights, all_returns)
         print("Preference controllability:", ctrl_metrics["preference_controllability"])
         print("Local sensitivity:", ctrl_metrics["local_sensitivity"])
-        print("Objective controllability:", [v for k, v in ctrl_metrics.items() if k.startswith("objective_controllability")])
+        print(
+            "Objective controllability:",
+            [
+                v
+                for k, v in ctrl_metrics.items()
+                if k.startswith("objective_controllability")
+            ],
+        )
 
-        seed_metrics.append({
-            "seed": training_seed,
-            "hv": hv,
-            "sparsity": sp,
-            "eum": eum,
-            "cardinality": card,
-            **ctrl_metrics,
-        })
+        seed_metrics.append(
+            {
+                "seed": training_seed,
+                "hv": hv,
+                "sparsity": sp,
+                "eum": eum,
+                "cardinality": card,
+                **ctrl_metrics,
+            }
+        )
         seed_filepath = f"results/{env_id}/metrics_seeds_{algo}_{exp_note}.csv"
 
         pd.DataFrame([seed_metrics[-1]]).to_csv(
@@ -226,11 +237,17 @@ def main(
 
         if num_obj == 2:
             plot_df["t"] = all_weights[:, 0]
-            filepath = f"results/{env.spec.id}/pref_line_{algo}_{exp_note}.csv"
-        else:
+            kind = "pref_line"
+        elif num_obj == 3:
             plot_df["t"] = all_weights[:, 0]
             plot_df["s"] = all_weights[:, 1]
-            filepath = f"results/{env.spec.id}/pref_simplex_{algo}_{exp_note}.csv"
+            kind = "pref_simplex"
+        elif num_obj == 6:
+            kind = "pref_ftn"
+        else:
+            kind = "pref_weights"
+
+        filepath = f"results/{env_id}/{kind}_{algo}_{exp_note}.csv"
 
         plot_df.to_csv(
             filepath,
@@ -328,12 +345,12 @@ def evaluate_policy(agent, env, weights, algo, num_eval_episodes, device, gamma=
                 done = terminated or truncated
             episode_returns.append(ep_return)
 
-        # Average the episodes for this preference
         mean_return = np.mean(episode_returns, axis=0)
 
         all_weights.append(w_np)
         all_returns.append(mean_return)
     return np.array(all_weights), np.array(all_returns)
+
 
 if __name__ == "__main__":
     fire.Fire(main)

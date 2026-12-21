@@ -24,31 +24,35 @@ OUTPUT_DIR = Path("results/deep-sea-treasure-v0/fronts")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
-TREASURES = np.array([
-    0.7,
-    8.2,
-    11.5,
-    14.0,
-    15.1,
-    16.1,
-    19.6,
-    20.3,
-    22.4,
-    23.7,
-])
+TREASURES = np.array(
+    [
+        0.7,
+        8.2,
+        11.5,
+        14.0,
+        15.1,
+        16.1,
+        19.6,
+        20.3,
+        22.4,
+        23.7,
+    ]
+)
 
-STEPS = np.array([
-    1,
-    3,
-    5,
-    7,
-    8,
-    9,
-    13,
-    14,
-    17,
-    19,
-])
+STEPS = np.array(
+    [
+        1,
+        3,
+        5,
+        7,
+        8,
+        9,
+        13,
+        14,
+        17,
+        19,
+    ]
+)
 
 
 def get_dst_treasure_returns(gamma):
@@ -57,7 +61,7 @@ def get_dst_treasure_returns(gamma):
     if gamma == 1.0:
         time_returns = -STEPS.astype(float)
     else:
-        time_returns = -(1 - gamma ** STEPS) / (1 - gamma)
+        time_returns = -(1 - gamma**STEPS) / (1 - gamma)
 
     return np.column_stack(
         (
@@ -76,13 +80,10 @@ def load_algorithm_returns(file_path):
 
 
 def classify_dst_returns(returns, gamma, tol=TOL):
-    theoretical_returns = get_dst_treasure_returns(
-        gamma
-    )
+    theoretical_returns = get_dst_treasure_returns(gamma)
 
     distances = np.linalg.norm(
-        returns[:, None, :]
-        - theoretical_returns[None, :, :],
+        returns[:, None, :] - theoretical_returns[None, :, :],
         axis=2,
     )
 
@@ -118,9 +119,7 @@ def plot_algorithm_fronts(
     envelope_outcomes,
     d3po_outcomes,
 ):
-    plt.figure(
-        figsize=(7, 5)
-    )
+    plt.figure(figsize=(7, 5))
 
     plt.scatter(
         TREASURES,
@@ -167,13 +166,9 @@ def plot_algorithm_fronts(
         zorder=4,
     )
 
-    plt.xlabel(
-        "Treasure value"
-    )
+    plt.xlabel("Treasure value")
 
-    plt.ylabel(
-        "Steps"
-    )
+    plt.ylabel("Steps")
 
     plt.xticks(
         TREASURES,
@@ -181,15 +176,11 @@ def plot_algorithm_fronts(
         rotation=45,
     )
 
-    plt.yticks(
-        STEPS
-    )
+    plt.yticks(STEPS)
 
     plt.gca().invert_yaxis()
 
-    plt.grid(
-        alpha=0.3
-    )
+    plt.grid(alpha=0.3)
 
     legend_in_method_order(plt.gca(), first=("DST Pareto front",))
 
@@ -211,9 +202,7 @@ def plot_algorithm_fronts_only(
     envelope_outcomes,
     d3po_outcomes,
 ):
-    plt.figure(
-        figsize=(7, 5)
-    )
+    plt.figure(figsize=(7, 5))
 
     plt.scatter(
         gpi_outcomes[:, 0],
@@ -249,13 +238,9 @@ def plot_algorithm_fronts_only(
         zorder=3,
     )
 
-    plt.xlabel(
-        "Treasure value"
-    )
+    plt.xlabel("Treasure value")
 
-    plt.ylabel(
-        "Steps"
-    )
+    plt.ylabel("Steps")
 
     plt.xticks(
         TREASURES,
@@ -263,15 +248,11 @@ def plot_algorithm_fronts_only(
         rotation=45,
     )
 
-    plt.yticks(
-        STEPS
-    )
+    plt.yticks(STEPS)
 
     plt.gca().invert_yaxis()
 
-    plt.grid(
-        alpha=0.3
-    )
+    plt.grid(alpha=0.3)
 
     legend_in_method_order(plt.gca(), first=("DST Pareto front",))
 
@@ -289,17 +270,11 @@ def plot_algorithm_fronts_only(
 
 
 def main():
-    gpi_returns = load_algorithm_returns(
-        GPI_FILE
-    )
+    gpi_returns = load_algorithm_returns(GPI_FILE)
 
-    envelope_returns = load_algorithm_returns(
-        ENVELOPE_FILE
-    )
+    envelope_returns = load_algorithm_returns(ENVELOPE_FILE)
 
-    d3po_returns = load_algorithm_returns(
-        D3PO_FILE
-    )
+    d3po_returns = load_algorithm_returns(D3PO_FILE)
 
     gpi_outcomes, gpi_dropped = classify_dst_returns(
         gpi_returns,
@@ -316,17 +291,11 @@ def main():
         GAMMA,
     )
 
-    gpi_outcomes = unique_outcomes(
-        gpi_outcomes
-    )
+    gpi_outcomes = unique_outcomes(gpi_outcomes)
 
-    envelope_outcomes = unique_outcomes(
-        envelope_outcomes
-    )
+    envelope_outcomes = unique_outcomes(envelope_outcomes)
 
-    d3po_outcomes = unique_outcomes(
-        d3po_outcomes
-    )
+    d3po_outcomes = unique_outcomes(d3po_outcomes)
 
     print(
         "DST Pareto outcomes:",
@@ -351,29 +320,17 @@ def main():
         f"(dropped {d3po_dropped} non-treasure rows)",
     )
 
-    print(
-        "\nGPI-LS:"
-    )
+    print("\nGPI-LS:")
 
-    print(
-        gpi_outcomes
-    )
+    print(gpi_outcomes)
 
-    print(
-        "\nEnvelope:"
-    )
+    print("\nEnvelope:")
 
-    print(
-        envelope_outcomes
-    )
+    print(envelope_outcomes)
 
-    print(
-        "\nD3PO:"
-    )
+    print("\nD3PO:")
 
-    print(
-        d3po_outcomes
-    )
+    print(d3po_outcomes)
 
     plot_algorithm_fronts(
         gpi_outcomes,

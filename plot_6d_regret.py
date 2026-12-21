@@ -1,4 +1,5 @@
 import matplotlib
+
 matplotlib.use("Agg")
 
 import numpy as np
@@ -15,7 +16,7 @@ from plot_utils import (
 )
 
 ENV = "fruit-tree-v0"
-GAMMA = 0.99   # discount factor of the reference front
+GAMMA = 0.99  # discount factor of the reference front
 N_OBJ = 6
 SLICE = (0, 1)  # pair of preference weights used for the 2-D slice plot
 
@@ -51,7 +52,9 @@ for method, suffix in ALGOS.items():
         continue
 
     df = keep_last_run_per_seed(pd.read_csv(path))
-    print(f"{method}: {df.run_id.nunique()} runs, seeds {sorted(df.training_seed.unique())}")
+    print(
+        f"{method}: {df.run_id.nunique()} runs, seeds {sorted(df.training_seed.unique())}"
+    )
 
     parts = []
     for seed, g in df.groupby("training_seed"):
@@ -125,8 +128,13 @@ for j, (method, d) in enumerate(runs.items()):
             means.append(per_seed.mean())
             stds.append(per_seed.std(ddof=1))
         ax.bar(
-            np.arange(N_OBJ) + j * width, means, width, yerr=stds,
-            color=METHOD_COLOURS[method], label=METHOD_LABELS[method], capsize=2,
+            np.arange(N_OBJ) + j * width,
+            means,
+            width,
+            yerr=stds,
+            color=METHOD_COLOURS[method],
+            label=METHOD_LABELS[method],
+            capsize=2,
         )
 for ax, title in zip(axes, ["Mean regret", "Agreement with the optimal leaf"]):
     ax.set_xticks(np.arange(N_OBJ) + 0.4 - width / 2)
@@ -165,8 +173,14 @@ fig, axes = plt.subplots(1, len(runs), figsize=(5 * len(runs), 4.2), squeeze=Fal
 vmax = max(d.regret.quantile(0.98) for d in runs.values())
 for ax, (method, d) in zip(axes[0], runs.items()):
     sc = ax.scatter(
-        d[f"w{a}"], d[f"w{b}"], c=d.regret,
-        cmap="viridis_r", s=6, alpha=0.5, vmin=0, vmax=vmax,
+        d[f"w{a}"],
+        d[f"w{b}"],
+        c=d.regret,
+        cmap="viridis_r",
+        s=6,
+        alpha=0.5,
+        vmin=0,
+        vmax=vmax,
     )
     ax.set_title(METHOD_LABELS[method])
     ax.set_xlabel(f"$w_{a}$")

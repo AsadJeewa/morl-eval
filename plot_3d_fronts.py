@@ -8,7 +8,8 @@ from morl_baselines.common.pareto import filter_pareto_dominated
 from plot_utils import METHOD_COLOURS, keep_last_run_per_seed, legend_in_method_order
 
 import matplotlib
-matplotlib.use('Agg')
+
+matplotlib.use("Agg")
 
 ENV_ID = "minecart-v0"
 GAMMA = 0.98
@@ -30,13 +31,7 @@ def load_algorithm_returns(file_path):
 
 
 def get_front(points):
-    return np.array(
-        list(
-            filter_pareto_dominated(
-                points
-            )
-        )
-    )
+    return np.array(list(filter_pareto_dominated(points)))
 
 
 def point_in_front(point, front, atol=1e-6):
@@ -57,11 +52,7 @@ def barycentric_3d_to_2d(weights):
     v1 = np.array([1.0, 0.0])
     v2 = np.array([0.5, np.sqrt(3) / 2])
 
-    return (
-        weights[:, 0:1] * v0
-        + weights[:, 1:2] * v1
-        + weights[:, 2:3] * v2
-    )
+    return weights[:, 0:1] * v0 + weights[:, 1:2] * v1 + weights[:, 2:3] * v2
 
 
 def simplex_weights(n=101):
@@ -421,16 +412,11 @@ def plot_reference_utility_gap(
         axis=1,
     )
 
-    utility_gap = (
-        augmented_utility
-        - reference_utility
-    )
+    utility_gap = augmented_utility - reference_utility
 
     coords = barycentric_3d_to_2d(weights)
 
-    fig, ax = plt.subplots(
-        figsize=(6, 5)
-    )
+    fig, ax = plt.subplots(figsize=(6, 5))
 
     sc = ax.scatter(
         coords[:, 0],
@@ -507,35 +493,19 @@ def plot_reference_utility_gap(
 def main():
     env = mo_gym.make(ENV_ID)
 
-    reference_front = np.array(
-        env.unwrapped.pareto_front(
-            gamma=GAMMA
-        )
-    )
+    reference_front = np.array(env.unwrapped.pareto_front(gamma=GAMMA))
 
-    gpi_returns = load_algorithm_returns(
-        GPI_FILE
-    )
+    gpi_returns = load_algorithm_returns(GPI_FILE)
 
-    envelope_returns = load_algorithm_returns(
-        ENVELOPE_FILE
-    )
+    envelope_returns = load_algorithm_returns(ENVELOPE_FILE)
 
-    d3po_returns = load_algorithm_returns(
-        D3PO_FILE
-    )
+    d3po_returns = load_algorithm_returns(D3PO_FILE)
 
-    gpi_front = get_front(
-        gpi_returns
-    )
+    gpi_front = get_front(gpi_returns)
 
-    envelope_front = get_front(
-        envelope_returns
-    )
+    envelope_front = get_front(envelope_returns)
 
-    d3po_front = get_front(
-        d3po_returns
-    )
+    d3po_front = get_front(d3po_returns)
 
     all_points = np.vstack(
         [
@@ -546,9 +516,7 @@ def main():
         ]
     )
 
-    augmented_front = get_front(
-        all_points
-    )
+    augmented_front = get_front(all_points)
 
     new_points = np.array(
         [
@@ -636,9 +604,7 @@ def main():
 
     print(
         "Fraction of preference space improved:",
-        np.mean(
-            utility_gap > 1e-6
-        ),
+        np.mean(utility_gap > 1e-6),
     )
 
     env.close()
