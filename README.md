@@ -2,92 +2,170 @@
 
 Preference-Conditioned Multi-Objective Reinforcement Learning Evaluation Framework
 
-Code for the evaluation in *Rethinking Evaluation in Preference-Conditioned MORL*. Standard metrics (hypervolume, expected utility, sparsity, cardinality) are reported together with metrics that measure how a policy responds to its preference: conditioned expected utility gap (ΔEU), cosine similarity (CS), objective-wise controllability (OCO), local sensitivity (LS) and scalarised regret against a reference preference-to-solution mapping. The repository contains only the evaluation. Training code is not included: the framework takes the returns a trained policy obtains for a set of preferences and scores them.
+Code for the evaluation in *Rethinking Evaluation in Preference-Conditioned MORL*. The framework evaluates Envelope, GPI-LS and D3PO using standard MORL metrics (hypervolume, expected utility, sparsity and cardinality) alongside conditioned expected utility gap (ΔEU), cosine similarity (CS), objective-wise controllability (OCO), local sensitivity (LS) and scalarised regret.
+
+The repository contains trained-policy evaluation and analysis code. Training implementations are provided by the dependencies. The saved preference-return CSVs allow the reported metrics and figures to be reproduced without rerunning policy evaluations.
 
 ## Environments
 
 | Environment | Objectives | Discount factor | Reference front |
-|---|---|---|---|
-| Deep Sea Treasure (`deep-sea-treasure-v0`) | 2 | 0.99 | exact (10 solutions) |
-| Minecart (`minecart-v0`) | 3 | 0.98 | heuristic (20 solutions) |
-| Fruit-Tree Navigation (`fruit-tree-v0`) | 6 | 0.99 | exact (64 solutions) |
+|---|---:|---:|---|
+| Deep Sea Treasure (`deep-sea-treasure-v0`) | 2 | 0.99 | Exact (10 solutions) |
+| Minecart (`minecart-v0`) | 3 | 0.98 | Heuristic |
+| Fruit-Tree Navigation (`fruit-tree-v0`) | 6 | 0.99 | Exact (64 solutions) |
 
-The discount factor is part of the protocol: it changes which solutions are optimal for which preference, so the evaluation, the reference and the reported returns must all use the same value.
+The discount factor affects both returns and the reference front. Use the same discount factor for the evaluated returns and the corresponding metric calculations.
 
 ## Installation
 
+Clone the repository and install the dependencies in a dedicated Python environment:
+
 ```bash
+git clone https://github.com/AsadJeewa/morl-eval.git
+cd morl-eval
 pip install -r requirements.txt
 ```
 
-Python 3.10+ is recommended. `pymoo` must be pinned to **0.6.2**: the evaluation preference sets come from `equally_spaced_weights`, and other versions can produce a different set of weights. Environments come from `mo-gymnasium`.
+The requirements include the forks of [MORL-Baselines](https://github.com/AsadJeewa/morl-baselines), [MO-Gymnasium](https://github.com/AsadJeewa/MO-Gymnasium) and [reward-decomposition](https://github.com/AsadJeewa/reward-decomposition) (D3PO) used by the evaluators. The evaluation preference generator uses `pymoo==0.6.2`.
 
-## Input format
+Run all commands below from the root of this repository.
 
-For each environment and method, one CSV of per-preference results, with one row per evaluated preference and training seed:
+## Evaluating trained policies
+
+Two evaluation scripts accommodate the different checkpoint formats and agent implementations:
+
+- `morl_eval.py`: Envelope and GPI-LS (MORL-Baselines).
+- `d3po_eval.py`: D3PO (reward-decomposition).
+
+Both scripts save the evaluated preferences and their mean discounted vector returns in the same CSV format. The default evaluation uses 1,000 preferences generated with `equally_spaced_weights` (seed 1000) and 100 episodes per preference.
+
+### Checkpoints
+
+Place the checkpoint files in the following structure:
+
+```text
+checkpoints/
+├── envelope/
+│   └── Envelope_*.tar
+├── gpi/
+│   └── GPI_*.tar
+└── d3po/
+    └── D3PO_<environment>_<run>/
+        ├── main_ppo.rl_model
+        ├── hparams.json
+        └── norm_stats.pkl
+```
+
+The MORL-Baselines evaluator searches for matching `.tar` files recursively under `checkpoints/`. D3PO uses its original checkpoint directories, including observation normalisation statistics when applicable. Use checkpoints from trusted sources only.
+
+### Envelope and GPI-LS
+
+For example, evaluate Deep Sea Treasure checkpoints:
+
+```bash
+python morl_eval.py --algo=envelope --checkpoint_pattern="Envelope_DST*" --exp_note=reproduce
+python morl_eval.py --algo=gpi --checkpoint_pattern="GPI_DST*" --exp_note=reproduce
+```
+
+Change the checkpoint pattern to select the other environments (e.g. `*Minecart*` or `*FTN*`). The environment is inferred from the checkpoint pattern.
+
+### D3PO
+
+```bash
+python d3po_eval.py --run_pattern="D3PO_DST*" --exp_note=reproduce
+python d3po_eval.py --run_pattern="D3PO_Minecart*" --exp_note=reproduce
+python d3po_eval.py --run_pattern="D3PO_FTN*" --exp_note=reproduce
+```
+
+Adjust patterns to match the actual checkpoint names (matching is case-sensitive on Linux). D3PO evaluates episodes in parallel and reads the discount factor from the training hyperparameters by default. Its `--gamma`, `--max_episode_steps` and `--mine_config` options can be used to specify evaluation settings explicitly. Ensure the environment configuration, episode limit and discount factor match the experiment being reproduced.
+
+Both evaluators accept `--num_eval_weights` and `--num_eval_episodes` to reduce evaluation cost for a smoke test.
+
+Use a separate `--exp_note` such as `reproduce` or `test` to avoid appending to the supplied paper results.
+
+## Preference-return CSVs
+
+Each row represents the mean discounted return obtained for one preference and training seed.
 
 | Column | Meaning |
 |---|---|
-| `run_id` | evaluation run identifier |
-| `training_seed` | training seed (1–5) |
-| `w0`, `w1`, ... | preference weights, one per objective |
-| `r0`, `r1`, ... | discounted return obtained for that preference, one per objective |
+| `run_id` | Evaluation run identifier |
+| `training_seed` | Training seed |
+| `algo` | `envelope`, `gpi` or `d3po` |
+| `w0`, `w1`, ... | Preference weights |
+| `r0`, `r1`, ... | Discounted vector return |
+| `t`, `s` | Preference coordinates for 2- and 3-objective visualisations (where applicable) |
 
-DST files use `t` (the treasure weight, `w0`) with `r0`, `r1`. If a seed has several runs, only the last one is used.
+The supplied paper results use the suffix `clean`:
 
-Expected locations (from the folder you run the scripts in):
-
-```
+```text
 results/deep-sea-treasure-v0/pref_line_{d3po,gpi,envelope}_clean.csv
 results/minecart-v0/pref_simplex_{d3po,gpi,envelope}_clean.csv
 results/fruit-tree-v0/pref_ftn_{d3po,gpi,envelope}_clean.csv
 ```
 
-The evaluation preference sets (1,000 preferences per environment) are in `preferences/` as `.npy` files. To regenerate them, call `equally_spaced_weights` from `pymoo` (version 0.6.2).
+If a training seed has multiple evaluation runs, the analysis uses its last run. All methods should be evaluated on the same preference set for a given environment.
 
 ## Computing the metrics
 
-`compute_metrics.py` computes the standard metrics and the responsiveness metrics, both raw and scaled between the best fixed solution and the reference (Appendix A.1 of the paper):
+The shared `compute_metrics.py` script operates on the preference-return CSVs, independently of how each policy was evaluated. Trained checkpoints are not needed for this step.
+
+For example, compute the Minecart metrics for D3PO:
 
 ```bash
-python compute_metrics.py --algo d3po --env_id minecart-v0 --gamma 0.98 --exp_note clean --cd_tol 0.02
+python compute_metrics.py standard --algo=d3po --env_id=minecart-v0 --gamma=0.98 --exp_note=clean --cd_tol=0.02
 ```
 
-| Option | Meaning |
+Replace `d3po` with `gpi` or `envelope` to evaluate the other methods. Use `--exp_note=reproduce` for results generated by the evaluation commands above.
+
+| Subcommand | Description |
 |---|---|
-| `--algo` | `d3po`, `gpi` or `envelope` |
-| `--env_id` | `deep-sea-treasure-v0`, `minecart-v0` or `fruit-tree-v0` |
-| `--gamma` | discount factor of the environment (see the table above) |
-| `--exp_note` | suffix of the input file (`clean`) |
-| `--cd_tol` | Minecart only: returns closer than this in the normalised return space are merged when computing cardinality (0.02) |
+| `standard` | Standard MORL and preference responsiveness metrics per seed, with mean and standard deviation |
+| `scaled` | Selected metrics expressed as ratios to the reference |
+| `anchor_scaled` | Anchor-based scaling using preference-independent and reference policies |
+| `optimal` | Metrics for the exact or heuristic reference policy |
+| `normalised` | Controllability metrics on raw and normalised returns |
+| `regret` | Scalarised regret and reference-solution match rate |
+
+For DST and FTN, use `--gamma=0.99`. For Minecart, use `--gamma=0.98`; the paper's merged cardinality uses `--cd_tol=0.02`. The `standard` subcommand includes OCO, so separate per-seed metrics CSVs are not required.
 
 ## Reproducing the figures
 
-| Script | Produces | Reads |
-|---|---|---|
-| `plot_2d_fronts.py` | DST fronts (Figure S2) | DST files |
-| `plot_3d_fronts.py` | Minecart fronts (Figure S3) | Minecart files |
-| `plot_line.py` | DST preference lines and regret | DST files, passed as `--gpi --envelope --d3po` plus `--target_gamma` |
-| `plot_dst_partition.py` | DST partition strips, match and supported intervals (Figures S4–S6) | DST files |
-| `plot_simplex.py` | Minecart simplex, partition and regret figures (Figures 2, S8, S9) | Minecart files |
-| `plot_6d_regret.py` | FTN regret CDF, dominant-objective breakdown and partition confusion (Figure S1) | FTN files |
+The plotting scripts read the supplied `clean` preference-return CSVs.
 
-Shared plotting settings (method colours and labels) are in `plot_utils.py`. Each script prints the files it saves.
-
-Example:
+| Script | Output |
+|---|---|
+| `plot_2d_fronts.py` | DST fronts |
+| `plot_3d_fronts.py` | Minecart fronts |
+| `plot_line.py` | DST preference lines and regret |
+| `plot_dst_partition.py` | DST preference partitions and match rates |
+| `plot_simplex.py` | Minecart simplex, partition and regret figures |
+| `plot_6d_regret.py` | FTN regret CDF, dominant-objective breakdown and partition confusion |
 
 ```bash
-python plot_line.py --gpi results/deep-sea-treasure-v0/pref_line_gpi_clean.csv \
-                    --envelope results/deep-sea-treasure-v0/pref_line_envelope_clean.csv \
-                    --d3po results/deep-sea-treasure-v0/pref_line_d3po_clean.csv \
-                    --target_gamma 0.99
+python plot_2d_fronts.py
+python plot_3d_fronts.py
+python plot_dst_partition.py
+python plot_simplex.py
+python plot_6d_regret.py
 ```
+
+For the DST preference lines:
+
+```bash
+python plot_line.py --gpi pref_line_gpi_clean.csv \
+                   --envelope pref_line_envelope_clean.csv \
+                   --d3po pref_line_d3po_clean.csv \
+                   --target_gamma 0.99
+```
+
+Pass only the filenames to `plot_line.py`; it resolves them relative to the DST results directory. To plot newly evaluated runs, update the relevant filename suffix or plotting configuration.
 
 ## Using the framework on your own method
 
-1. Evaluate your policy on the preference set of the environment and save a CSV in the format above (discounted returns).
-2. Name it like the existing files (`pref_<...>_<algo>_clean.csv`) or add your method to the `ALGOS` table at the top of the script you want to run.
-3. Run `compute_metrics.py` and the plotting scripts.
+1. Evaluate the policy on the same preference set and save its mean discounted returns in the CSV format described above.
+2. Use the corresponding environment-specific filename prefix (`pref_line`, `pref_simplex` or `pref_ftn`) followed by the method name and experiment suffix.
+3. Run `compute_metrics.py standard` (or another metric subcommand). To include the method in comparative plots, update the corresponding plotting script's method list and shared plotting settings.
 
 ## Licence
 
