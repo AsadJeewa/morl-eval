@@ -4,13 +4,24 @@ import secrets
 from pathlib import Path
 
 import fire
+import matplotlib
+
+matplotlib.use("Agg")
 import mo_gymnasium as mo_gym
 import numpy as np
 import pandas as pd
 import torch
 from morl_baselines.common.weights import equally_spaced_weights
+from morl_baselines.common.pareto import filter_pareto_dominated
+from morl_baselines.common.performance_indicators import (
+    hypervolume, sparsity, expected_utility,
+)
 from tqdm import tqdm
 from ppo.agent import ContinuousAgent, DiscreteAgent
+
+from eval_utils import compute_all_controllability_metrics
+from morl_eval import REFERENCE_POINTS
+from plot_utils import plot_mean_preferences
 
 ROOT = Path(__file__).resolve().parent
 CHECKPOINT_DIR = ROOT / "checkpoints" / "d3po"
@@ -95,6 +106,41 @@ def save_returns(env_id, training_seed, weights, returns, exp_note):
     print(f"Saved results to {path}")
 
 
+def save_seed_metrics(env_id, training_seed, weights, returns, exp_note):
+    front = list(filter_pareto_dominated(returns.tolist()))
+    metrics = {
+        "seed": training_seed,
+        "hv": hypervolume(REFERENCE_POINTS[env_id], front),
+        "sparsity": sparsity(front),
+        "eum": expected_utility(front, weights),
+        "cardinality": len(front),
+        **compute_all_controllability_metrics(weights, returns),
+    }
+    path = RESULTS_DIR / env_id / f"metrics_seeds_d3po_{exp_note}.csv"
+    pd.DataFrame([metrics]).to_csv(
+        path, mode="a", index=False, header=not path.exists()
+    )
+    print(
+        f"HV: {metrics['hv']:.4f} | Sparsity: {metrics['sparsity']:.4f} | "
+        f"EUM: {metrics['eum']:.4f} | Cardinality: {metrics['cardinality']}"
+    )
+    return metrics
+
+
+def save_metrics_summary(env_id, seed_metrics, exp_note):
+    df = pd.DataFrame(seed_metrics)
+    summary = {}
+    for col in df.columns.drop("seed"):
+        summary[f"{col}_mean"] = df[col].mean()
+        summary[f"{col}_std"] = df[col].std(ddof=1)
+    summary["n_seeds"] = len(df)
+
+    path = RESULTS_DIR / env_id / f"metrics_summary_d3po_{exp_note}.csv"
+    pd.DataFrame([summary]).to_csv(
+        path, mode="a", index=False, header=not path.exists()
+    )
+
+
 def main(
     run_pattern: str,
     env_id: str = None,
@@ -104,8 +150,8 @@ def main(
     max_episode_steps: int = 1000,
     mine_config: str = None,
     gamma: float = None,
+    right_angled: bool = True,
 ):
-
     if num_eval_weights < 1 or num_eval_episodes < 1:
         raise ValueError("Evaluation weights and episodes must be positive.")
 
@@ -120,12 +166,27 @@ def main(
     if mine_config is not None and env_id == "minecart-v0":
         kwargs["config"] = mine_config
 
+    if env_id not in REFERENCE_POINTS:
+        raise ValueError(f"No hypervolume reference point for {env_id}")
+
+    runs = []
     for model_path in model_paths:
         with (model_path / "hparams.json").open() as f:
             hparams = json.load(f)
-
-        training_seed = hparams["seed"]
         eval_gamma = hparams.get("gamma", 0.99) if gamma is None else gamma
+        runs.append((model_path, hparams, eval_gamma))
+
+    if len({run[2] for run in runs}) != 1:
+        raise ValueError("Checkpoints have different discount factors. Set --gamma explicitly.")
+
+    out_dir = RESULTS_DIR / env_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    seed_metrics = []
+    seed_returns = []
+    seed_weights = []
+
+    for model_path, hparams, eval_gamma in runs:
+        training_seed = hparams["seed"]
         print(f"Evaluating {model_path.name}: seed={training_seed}, gamma={eval_gamma}")
 
         env = mo_gym.make(env_id, **kwargs)
@@ -179,7 +240,43 @@ def main(
             env.close()
 
         save_returns(env_id, training_seed, weights, returns, exp_note)
+        np.save(out_dir / f"eval_weights_{num_obj}d_n{num_eval_weights}.npy", weights)
+        seed_metrics.append(
+            save_seed_metrics(env_id, training_seed, weights, returns, exp_note)
+        )
+        seed_weights.append(weights)
+        seed_returns.append(returns)
+
+    save_metrics_summary(env_id, seed_metrics, exp_note)
+
+    mean_weights = seed_weights[0]
+    if not all(np.array_equal(mean_weights, w) for w in seed_weights):
+        raise ValueError("Evaluation preferences differ across seeds.")
+
+    seed_returns = np.stack(seed_returns, axis=0)
+    mean_returns = seed_returns.mean(axis=0)
+    std_returns = (
+        seed_returns.std(axis=0, ddof=1)
+        if len(seed_returns) > 1
+        else np.zeros_like(mean_returns)
+    )
+
+    env = mo_gym.make(env_id, **kwargs)
+    try:
+        plot_mean_preferences(
+            weights=mean_weights,
+            mean_returns=mean_returns,
+            std_returns=std_returns,
+            algo="d3po",
+            env=env,
+            gamma=eval_gamma,
+            exp_note=exp_note,
+            right_angled=right_angled,
+        )
+    finally:
+        env.close()
 
 
 if __name__ == "__main__":
     fire.Fire(main)
+
