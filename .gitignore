@@ -1,7 +1,11 @@
 *.png
-*.tar
+#*.tar
 *.pyc
 *.csv
 *.Identifier
 *.npy 
 *.TMP
+*.json
+*.model
+*.rl_model
+*.pkl

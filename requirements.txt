@@ -10,6 +10,6 @@ tqdm==4.67.3
 moviepy==2.2.1
 pycddlib==2.1.6
 pymoo==0.6.2
-mo-gymnasium @ git+https://github.com/AsadJeewa/MO-Gymnasium.git
-morl-baselines @ git+https://github.com/AsadJeewa/morl-baselines.git
-reward-decomposition @ git+https://github.com/AsadJeewa/reward-decomposition.git
+mo-gymnasium @ git+https://github.com/AsadJeewa/MO-Gymnasium.git@4d5ed01808d38018bdcb26d33f80858c8aebec20
+morl-baselines @ git+https://github.com/AsadJeewa/morl-baselines.git@6f8105624284d6bd5e4b50b76aa05020c7fde449
+reward-decomposition @ git+https://github.com/AsadJeewa/reward-decomposition.git@8a6386fd0e9b40699c33870220a75bfb767433dd
