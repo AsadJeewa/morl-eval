@@ -5,6 +5,7 @@ matplotlib.use("Agg")
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+import matplotlib.ticker
 from pathlib import Path
 import mo_gymnasium as mo_gym
 
@@ -20,11 +21,17 @@ GAMMA = 0.99  # discount factor of the reference front
 N_OBJ = 6
 SLICE = (0, 1)  # pair of preference weights used for the 2-D slice plot
 
-# method -> suffix of results/fruit-tree-v0/pref_ftn_<suffix>.csv
+# ---- configuration ----
+RESULTS = Path(f"results/{ENV}")
+NOTE = "clean"  # file suffix: pref_ftn_<algo>_<NOTE>.csv
+# Subfolder of RESULTS holding each method's file ("" = RESULTS itself).
+# e.g. Envelope from results/fruit-tree-v0/argmax/pref_ftn_envelope_clean.csv
+SUBFOLDER = {"D3PO": "", "GPI-LS": "", "Envelope": ""}
+ALGO_NAME = {"D3PO": "d3po", "GPI-LS": "gpi", "Envelope": "envelope"}
+OUT_SUFFIX = ""  # appended to every output file name, e.g. "_argmax"
 # (a method whose file is missing is skipped)
-ALGOS = {"D3PO": "d3po_clean", "GPI-LS": "gpi_clean", "Envelope": "envelope_clean"}
 
-output_dir = Path(f"results/{ENV}/png")
+output_dir = RESULTS / "png"
 output_dir.mkdir(parents=True, exist_ok=True)
 saved = []
 
@@ -45,8 +52,8 @@ r_cols = [f"r{i}" for i in range(N_OBJ)]
 
 # Per-preference regret, optimal leaf and realised leaf for each method
 runs = {}
-for method, suffix in ALGOS.items():
-    path = Path(f"results/{ENV}/pref_ftn_{suffix}.csv")
+for method, algo in ALGO_NAME.items():
+    path = RESULTS / SUBFOLDER.get(method, "") / f"pref_ftn_{algo}_{NOTE}.csv"
     if not path.is_file():
         print(f"Skipping {method}: {path} not found")
         continue
@@ -90,7 +97,7 @@ for method, d in runs.items():
         f"agreement with the optimal leaf {100 * per_seed.agree.mean():.1f} ± "
         f"{100 * per_seed.agree.std(ddof=1):.1f} %"
     )
-    csv_path = output_dir.parent / f"csv_pref_regret_{method}.csv"
+    csv_path = output_dir.parent / f"csv_pref_regret_{method}{OUT_SUFFIX}.csv"
     d.to_csv(csv_path, index=False)
     saved.append(csv_path)
 
@@ -112,7 +119,16 @@ ax.set_ylim(0, 1.02)
 ax.grid(alpha=0.3)
 legend_in_method_order(ax)
 fig.tight_layout()
-path = output_dir / "ftn_regret_cdf.png"
+path = output_dir / f"ftn_regret_cdf{OUT_SUFFIX}.png"
+fig.savefig(path, dpi=300, bbox_inches="tight")
+saved.append(path)
+# full-range version: symmetric log x axis (linear up to 1) so the whole tail is visible
+ax.set_xscale("symlog", linthresh=1.0)
+ax.set_xlim(0, xs.max())
+ax.set_xticks([0, 0.25, 0.5, 1, 2, 5, 10])
+ax.get_xaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
+fig.tight_layout()
+path = output_dir / f"ftn_regret_cdf_full{OUT_SUFFIX}.png"
 fig.savefig(path, dpi=300, bbox_inches="tight")
 plt.close(fig)
 saved.append(path)
@@ -144,7 +160,7 @@ for ax, title in zip(axes, ["Mean regret", "Agreement with the optimal leaf"]):
     ax.grid(alpha=0.2, axis="y")
 legend_in_method_order(axes[0])
 fig.tight_layout()
-path = output_dir / "ftn_by_dominant_objective.png"
+path = output_dir / f"ftn_by_dominant_objective{OUT_SUFFIX}.png"
 fig.savefig(path, dpi=300, bbox_inches="tight")
 plt.close(fig)
 saved.append(path)
@@ -162,7 +178,7 @@ for ax, (method, d) in zip(axes[0], runs.items()):
     ax.set_ylabel("Optimal leaf")
     plt.colorbar(im, ax=ax, label="Share of preferences")
 fig.tight_layout()
-path = output_dir / "ftn_partition_confusion.png"
+path = output_dir / f"ftn_partition_confusion{OUT_SUFFIX}.png"
 fig.savefig(path, dpi=300, bbox_inches="tight")
 plt.close(fig)
 saved.append(path)
@@ -188,7 +204,7 @@ for ax, (method, d) in zip(axes[0], runs.items()):
     ax.grid(alpha=0.2)
     plt.colorbar(sc, ax=ax, label="Reference-front regret (lower is better)")
 fig.tight_layout()
-path = output_dir / f"ftn_regret_slice_w{a}_w{b}.png"
+path = output_dir / f"ftn_regret_slice_w{a}_w{b}{OUT_SUFFIX}.png"
 fig.savefig(path, dpi=300, bbox_inches="tight")
 plt.close(fig)
 saved.append(path)

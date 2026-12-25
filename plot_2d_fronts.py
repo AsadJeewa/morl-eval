@@ -12,15 +12,28 @@ matplotlib.use("Agg")
 GAMMA = 0.99
 
 # Files must all be evaluated at GAMMA (use the cleaned files, not the raw mixed ones)
-GPI_FILE = "results/deep-sea-treasure-v0/pref_line_gpi_clean.csv"
-ENVELOPE_FILE = "results/deep-sea-treasure-v0/pref_line_envelope_clean.csv"
-D3PO_FILE = "results/deep-sea-treasure-v0/pref_line_d3po_clean.csv"
+RESULTS = Path("results/deep-sea-treasure-v0")
+NOTE = "clean"  # input file: pref_line_<algo>_<NOTE>.csv
+# Where each method's CSV is read from: "" = results/deep-sea-treasure-v0/, otherwise that subfolder of it
+SUBFOLDER = {"D3PO": "", "GPI-LS": "", "Envelope": ""}
+ALGO_NAME = {
+    "D3PO": "d3po",
+    "GPI-LS": "gpi",
+    "Envelope": "envelope",
+}  # row label -> file name part, in row order
+TAG = ""  # suffix of the output files, e.g. "softmax" -> dst_algorithm_fronts_outcome_space_softmax.png
+SFX = f"_{TAG}" if TAG else ""
+
+
+def algo_file(algo):
+    return RESULTS / SUBFOLDER[algo] / f"pref_line_{ALGO_NAME[algo]}_{NOTE}.csv"
+
 
 # Max distance (in return space) for a row to count as reaching a treasure.
 # Rows further away (e.g. timeouts at about (0, -63)) are dropped.
 TOL = 0.5
 
-OUTPUT_DIR = Path("results/deep-sea-treasure-v0/fronts")
+OUTPUT_DIR = RESULTS / "fronts"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -186,7 +199,7 @@ def plot_algorithm_fronts(
 
     plt.tight_layout()
 
-    path = OUTPUT_DIR / "dst_algorithm_fronts_outcome_space.png"
+    path = OUTPUT_DIR / f"dst_algorithm_fronts_outcome_space{SFX}.png"
     plt.savefig(
         path,
         dpi=300,
@@ -258,7 +271,7 @@ def plot_algorithm_fronts_only(
 
     plt.tight_layout()
 
-    path = OUTPUT_DIR / "dst_algorithm_fronts_only_outcome_space.png"
+    path = OUTPUT_DIR / f"dst_algorithm_fronts_only_outcome_space{SFX}.png"
     plt.savefig(
         path,
         dpi=300,
@@ -270,11 +283,11 @@ def plot_algorithm_fronts_only(
 
 
 def main():
-    gpi_returns = load_algorithm_returns(GPI_FILE)
+    gpi_returns = load_algorithm_returns(algo_file("GPI-LS"))
 
-    envelope_returns = load_algorithm_returns(ENVELOPE_FILE)
+    envelope_returns = load_algorithm_returns(algo_file("Envelope"))
 
-    d3po_returns = load_algorithm_returns(D3PO_FILE)
+    d3po_returns = load_algorithm_returns(algo_file("D3PO"))
 
     gpi_outcomes, gpi_dropped = classify_dst_returns(
         gpi_returns,

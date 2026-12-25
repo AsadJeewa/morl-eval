@@ -12,6 +12,15 @@ DST_TREASURES = np.array([0.7, 8.2, 11.5, 14.0, 15.1, 16.1, 19.6, 20.3, 22.4, 23
 DST_STEPS = np.array([1, 3, 5, 7, 8, 9, 13, 14, 17, 19])
 
 RESULTS_DIR = Path("results/deep-sea-treasure-v0")
+NOTE = "clean"  # input file: pref_line_<algo>_<NOTE>.csv
+# Where each method's CSV is read from: "" = results/deep-sea-treasure-v0/, otherwise that subfolder of it
+SUBFOLDER = {"D3PO": "", "GPI-LS": "", "Envelope": "softmax"}
+ALGO_NAME = {
+    "D3PO": "d3po",
+    "GPI-LS": "gpi",
+    "Envelope": "envelope",
+}  # row label -> file name part
+TAG = "together_common_gamma"  # suffix of the output files
 NO_TREASURE_TOL = 1e-3  # a return further than this from every treasure return counts as "no treasure collected"
 
 
@@ -215,9 +224,10 @@ def save_individual_plots(
     gamma,
     out_dir,
     symlog_regret=True,
+    tag=None,
 ):
     """Save preference line, regret and partition plots for ONE algorithm."""
-    name = safe_name(label)
+    name = safe_name(label) + (f"_{tag}" if tag else "")
     ind_dir = out_dir / "individual"
 
     t = mean_df["t"].to_numpy()
@@ -292,20 +302,12 @@ def main():
         description="Compare DST preference lines, regret and partitions under one common evaluation gamma."
     )
 
-    parser.add_argument("--gpi", required=True)
-    parser.add_argument("--envelope", required=True)
-    parser.add_argument("--d3po", required=True)
-    parser.add_argument("--preco", default=None)
-
     parser.add_argument("--target_gamma", type=float, required=True)
 
-    parser.add_argument("--gpi_gamma", type=float, default=0.99)
-    parser.add_argument("--envelope_gamma", type=float, default=0.99)
-    parser.add_argument("--d3po_gamma", type=float, default=0.99)
-    parser.add_argument("--preco_gamma", type=float, default=0.99)
+    parser.add_argument("--source_gamma", type=float, default=0.99)
 
-    parser.add_argument("--output_dir", default="results/deep-sea-treasure-v0")
-    parser.add_argument("--tag", default="together_common_gamma")
+    parser.add_argument("--output_dir", default=None, help="default: RESULTS_DIR")
+    parser.add_argument("--tag", default=TAG)
     parser.add_argument(
         "--symlog_regret",
         action=argparse.BooleanOptionalAction,
@@ -314,15 +316,18 @@ def main():
     )
 
     args = parser.parse_args()
-    out_dir = Path(args.output_dir)
+    out_dir = Path(args.output_dir) if args.output_dir else RESULTS_DIR
 
+    labels = {"D3PO": r"D$^3$PO", "GPI-LS": "GPI-LS", "Envelope": "Envelope"}
     algorithms = [
-        (r"D$^3$PO", args.d3po, args.d3po_gamma, METHOD_COLOURS["D3PO"]),
-        ("GPI-LS", args.gpi, args.gpi_gamma, METHOD_COLOURS["GPI-LS"]),
-        ("Envelope", args.envelope, args.envelope_gamma, METHOD_COLOURS["Envelope"]),
+        (
+            labels[a],
+            str(Path(SUBFOLDER[a]) / f"pref_line_{ALGO_NAME[a]}_{NOTE}.csv"),
+            args.source_gamma,
+            METHOD_COLOURS[a],
+        )
+        for a in ALGO_NAME
     ]
-    if args.preco:
-        algorithms.append(("PreCo", args.preco, args.preco_gamma, "C3"))
 
     results = []
     pref_rows, regret_rows, partition_rows = [], [], []
@@ -352,7 +357,7 @@ def main():
             f"{label}: mean regret = {mean_regret_all_rows(df, args.target_gamma):.4f}"
         )
 
-    # Load results
+    # ---- CSVs (all algorithms together) ----
     out_dir.mkdir(parents=True, exist_ok=True)
     pd.concat(pref_rows).to_csv(out_dir / f"pref_lines_{args.tag}.csv", index=False)
     pd.concat(regret_rows).to_csv(out_dir / f"regret_{args.tag}.csv", index=False)
@@ -440,6 +445,7 @@ def main():
             args.target_gamma,
             out_dir,
             symlog_regret=args.symlog_regret,
+            tag=args.tag,
         )
 
 

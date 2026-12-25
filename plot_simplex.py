@@ -1,12 +1,14 @@
 """
 Minecart preference-simplex figures for all methods and the reference.
 
-Reads results/minecart-v0/pref_simplex_<algo>_<NOTE>.csv (last run of each seed), bins the preferences onto a uniform
+Reads results/minecart-v0/[<subfolder>/]pref_simplex_<algo>_clean.csv for each method (last run of each seed);
+SUBFOLDER at the top chooses the subfolder per method. It bins the preferences onto a uniform
 simplex grid and writes, into results/minecart-v0/csv:
-  per method   pref_simplex_<algo>_<NOTE>_{mean, mean_norm, mean_p5_p95, std, obj0_raw, obj1_raw, obj2_raw}.png
-               pref_partition_<algo>_<NOTE>_mean.png     reference vs learned partition
-               pref_regret_<algo>_<NOTE>_mean.png        regret against the reference front
-               pref_partition_regret_<algo>_<NOTE>_mean.csv
+  per method   pref_simplex_<tag>_{mean, mean_norm, mean_p5_p95, std, obj0_raw, obj1_raw, obj2_raw}.png
+               pref_partition_<tag>_mean.png     reference vs learned partition
+               pref_regret_<tag>_mean.png        regret against the reference front
+               pref_partition_regret_<tag>_mean.csv
+  (<tag> is <algo>_clean, or <algo>_<subfolder> for a method read from a subfolder, so outputs from different variants never overwrite each other)
   reference    pref_simplex_reference_mean.png, pref_simplex_reference_mean_norm.png
   combined     pref_simplex_all_mean.png, pref_simplex_all_mean_norm.png   (one row per method, shared colour bars)
 EXTRA_PLOTS = True also writes the regret on a diverging scale and the regime agreement for each method.
@@ -26,12 +28,28 @@ import mo_gymnasium as mo_gym
 
 from plot_utils import keep_last_run_per_seed
 
-NOTE = "clean"  # pref_simplex_<algo>_<NOTE>.csv
-ALGOS = {
+RESULTS = Path("results/minecart-v0")
+NOTE = "clean"  # input file: pref_simplex_<algo>_<NOTE>.csv
+# Where each method's CSV is read from: "" = results/minecart-v0/, otherwise that subfolder of it
+SUBFOLDER = {"D3PO": "", "GPI-LS": "", "Envelope": ""}
+ALGO_NAME = {
     "D3PO": "d3po",
     "GPI-LS": "gpi",
     "Envelope": "envelope",
 }  # row label -> file name part, in row order
+
+
+def method_files():
+    """row label -> (tag used in the output file names, input CSV)."""
+    out = {}
+    for label, algo in ALGO_NAME.items():
+        sub = SUBFOLDER.get(label, "")
+        tag = f"{algo}_{sub or NOTE}"  # e.g. d3po_clean
+        out[label] = (tag, RESULTS / sub / f"pref_simplex_{algo}_{NOTE}.csv")
+    return out
+
+
+METHODS = method_files()
 GAMMA = 0.98  # discount factor of the Minecart reference front
 N = 50  # grid resolution
 RADIUS = 1.0 / N
@@ -76,12 +94,7 @@ LO, HI = RETURN_VMIN, RETURN_VMAX
 
 # Colour limits for the P5-P95 plots, pooled over all methods
 pooled = pd.concat(
-    [
-        keep_last_run_per_seed(
-            pd.read_csv(f"results/minecart-v0/pref_simplex_{algo}_{NOTE}.csv")
-        )
-        for algo in ["gpi", "envelope", "d3po"]
-    ],
+    [keep_last_run_per_seed(pd.read_csv(path)) for _, path in METHODS.values()],
     ignore_index=True,
 )
 P5 = [np.percentile(pooled[c], 5) for c in ["r0", "r1", "r2"]]
@@ -243,8 +256,8 @@ def analyse(df):
     }
 
 
-def plot_method(name, algo, res):
-    suffix = f"_{algo}_{NOTE}"
+def plot_method(name, tag, res):
+    suffix = f"_{tag}"
     R, R_std, R_norm = res["R"], res["R_std"], res["R_norm"]
 
     make_simplex_plot(
@@ -384,11 +397,11 @@ def plot_method(name, algo, res):
     saved.append(csv_path)
 
     if EXTRA_PLOTS:
-        plot_extras(algo, res)
+        plot_extras(tag, res)
 
 
-def plot_extras(algo, res):
-    suffix = f"_{algo}_{NOTE}"
+def plot_extras(tag, res):
+    suffix = f"_{tag}"
     regret_vals, agree_vals, learned_vals, reg = (
         res["regret"],
         res["agree"],
@@ -544,8 +557,7 @@ def combined_figure(rows, vmin, vmax, col_labels, filename, single_colorbar=Fals
 
 def main():
     rows = []
-    for name, algo in ALGOS.items():
-        path = Path(f"results/minecart-v0/pref_simplex_{algo}_{NOTE}.csv")
+    for name, (tag, path) in METHODS.items():
         if not path.is_file():
             print(f"Skipping {name}: {path} not found")
             continue
@@ -554,7 +566,7 @@ def main():
             f"{name}: {df.run_id.nunique()} runs, seeds {sorted(df.training_seed.unique())}"
         )
         res = analyse(df)
-        plot_method(name, algo, res)
+        plot_method(name, tag, res)
         rows.append((name, res["R"]))
     if not rows:
         raise SystemExit("No pref_simplex files found.")

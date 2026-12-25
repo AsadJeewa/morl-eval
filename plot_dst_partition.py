@@ -14,10 +14,22 @@ TOL = 0.5  # max distance (return space) to count as reaching a treasure
 N_BINS = 200  # resolution of the preference axis for the strip plot
 
 RESULTS = Path("results/deep-sea-treasure-v0")
+NOTE = "clean"  # input file: pref_line_<algo>_<NOTE>.csv
+# Where each method's CSV is read from: "" = results/deep-sea-treasure-v0/, otherwise that subfolder of it
+SUBFOLDER = {"D3PO": "", "GPI-LS": "", "Envelope": ""}
+ALGO_NAME = {
+    "D3PO": "d3po",
+    "GPI-LS": "gpi",
+    "Envelope": "envelope",
+}  # row label -> file name part, in row order
+LABEL = {"D3PO": r"D$^3$PO", "GPI-LS": "GPI-LS", "Envelope": "Envelope"}
+TAG = (
+    ""  # suffix of the output files, e.g. "softmax" -> dst_partition_strips_softmax.png
+)
+SFX = f"_{TAG}" if TAG else ""
 FILES = {  # order of the rows in the figures (same as the table columns)
-    r"D$^3$PO": RESULTS / "pref_line_d3po_clean.csv",
-    "GPI-LS": RESULTS / "pref_line_gpi_clean.csv",
-    "Envelope": RESULTS / "pref_line_envelope_clean.csv",
+    LABEL[a]: RESULTS / SUBFOLDER[a] / f"pref_line_{ALGO_NAME[a]}_{NOTE}.csv"
+    for a in ALGO_NAME
 }
 OUT = RESULTS / "fronts"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -179,7 +191,7 @@ def plot_strips(data, ref_int):
         handletextpad=0.3,
         columnspacing=0.8,
     )
-    path = OUT / "dst_partition_strips.png"
+    path = OUT / f"dst_partition_strips{SFX}.png"
     fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
     SAVED.append(path)
@@ -224,7 +236,7 @@ def plot_match(data, ref_int):
         Patch(color="black", label="reaches no treasure"),
     ]
     fig.legend(handles=handles, ncol=3, loc="lower center", fontsize=8, frameon=False)
-    path = OUT / "dst_partition_match.png"
+    path = OUT / f"dst_partition_match{SFX}.png"
     fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
     SAVED.append(path)
@@ -292,8 +304,8 @@ def main():
 
     # ---- per-treasure agreement table ----
     tab = pd.concat([per_treasure_table(n, d, ref_int) for n, d in data.items()])
-    tab.to_csv(OUT / "dst_partition_agreement.csv", index=False)
-    SAVED.append(OUT / "dst_partition_agreement.csv")
+    tab.to_csv(OUT / f"dst_partition_agreement{SFX}.csv", index=False)
+    SAVED.append(OUT / f"dst_partition_agreement{SFX}.csv")
 
     # ---- overall partition agreement per algorithm ----
     print("Reference intervals (w0) at gamma =", GAMMA)
@@ -308,6 +320,13 @@ def main():
             f"{name.replace('$', '').replace('^', '')}: partition agreement {agree:.3f}, "
             f"no-treasure rows {none:.3f}"
         )
+        for seed, g in df.groupby("training_seed"):
+            miss = g[g["cls"] == -1]
+            onset = f"{miss['t'].min():.3f}" if len(miss) else "-"
+            print(
+                f"    seed {seed}: agreement {(g['cls'] == g['ref']).mean():.3f}, "
+                f"no-treasure preferences {len(miss)}, first at w0 = {onset}"
+            )
     print()
     pd.set_option("display.width", 200)
     print(tab.round(3).to_string(index=False))

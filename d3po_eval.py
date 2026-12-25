@@ -14,7 +14,9 @@ import torch
 from morl_baselines.common.weights import equally_spaced_weights
 from morl_baselines.common.pareto import filter_pareto_dominated
 from morl_baselines.common.performance_indicators import (
-    hypervolume, sparsity, expected_utility,
+    hypervolume,
+    sparsity,
+    expected_utility,
 )
 from tqdm import tqdm
 from ppo.agent import ContinuousAgent, DiscreteAgent
@@ -159,7 +161,9 @@ def main(
         path for path in CHECKPOINT_DIR.glob(run_pattern) if path.is_dir()
     )
     if not model_paths:
-        raise FileNotFoundError(f"No checkpoints matching {run_pattern} in {CHECKPOINT_DIR}")
+        raise FileNotFoundError(
+            f"No checkpoints matching {run_pattern} in {CHECKPOINT_DIR}"
+        )
 
     env_id = env_id or infer_env_id(run_pattern)
     kwargs = {}
@@ -177,7 +181,9 @@ def main(
         runs.append((model_path, hparams, eval_gamma))
 
     if len({run[2] for run in runs}) != 1:
-        raise ValueError("Checkpoints have different discount factors. Set --gamma explicitly.")
+        raise ValueError(
+            "Checkpoints have different discount factors. Set --gamma explicitly."
+        )
 
     out_dir = RESULTS_DIR / env_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -227,9 +233,7 @@ def main(
             )
             try:
                 weights = np.asarray(
-                    equally_spaced_weights(
-                        dim=num_obj, n=num_eval_weights, seed=1000
-                    )
+                    equally_spaced_weights(dim=num_obj, n=num_eval_weights, seed=1000)
                 )
                 returns = evaluate_policy(
                     agent, vec_envs, weights, mean, std, eval_gamma, num_eval_episodes
@@ -279,4 +283,3 @@ def main(
 
 if __name__ == "__main__":
     fire.Fire(main)
-

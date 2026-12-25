@@ -14,11 +14,24 @@ matplotlib.use("Agg")
 ENV_ID = "minecart-v0"
 GAMMA = 0.98
 
-GPI_FILE = "results/minecart-v0/pref_simplex_gpi_clean.csv"
-ENVELOPE_FILE = "results/minecart-v0/pref_simplex_envelope_clean.csv"
-D3PO_FILE = "results/minecart-v0/pref_simplex_d3po_clean.csv"
+RESULTS = Path("results/minecart-v0")
+NOTE = "clean"  # input file: pref_simplex_<algo>_<NOTE>.csv
+# Where each method's CSV is read from: "" = results/minecart-v0/, otherwise that subfolder of it
+SUBFOLDER = {"D3PO": "", "GPI-LS": "", "Envelope": ""}
+ALGO_NAME = {
+    "D3PO": "d3po",
+    "GPI-LS": "gpi",
+    "Envelope": "envelope",
+}  # row label -> file name part, in row order
+TAG = ""  # suffix of the output files, e.g. "softmax" -> minecart_front_comparison_3d_softmax.png
+SFX = f"_{TAG}" if TAG else ""
 
-OUTPUT_DIR = Path("results/minecart-v0/fronts")
+
+def algo_file(algo):
+    return RESULTS / SUBFOLDER[algo] / f"pref_simplex_{ALGO_NAME[algo]}_{NOTE}.csv"
+
+
+OUTPUT_DIR = RESULTS / "fronts"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -153,7 +166,7 @@ def plot_3d_fronts(
 
     plt.tight_layout()
 
-    path = OUTPUT_DIR / "minecart_front_comparison_3d.png"
+    path = OUTPUT_DIR / f"minecart_front_comparison_3d{SFX}.png"
     plt.savefig(
         path,
         dpi=300,
@@ -249,7 +262,7 @@ def plot_pairwise_fronts(
 
     plt.tight_layout()
 
-    path = OUTPUT_DIR / "minecart_front_comparison_pairs.png"
+    path = OUTPUT_DIR / f"minecart_front_comparison_pairs{SFX}.png"
     plt.savefig(
         path,
         dpi=300,
@@ -313,7 +326,7 @@ def plot_3d_algorithm_fronts(
 
     plt.tight_layout()
 
-    path = OUTPUT_DIR / "minecart_algorithm_fronts_3d.png"
+    path = OUTPUT_DIR / f"minecart_algorithm_fronts_3d{SFX}.png"
     plt.savefig(
         path,
         dpi=300,
@@ -385,7 +398,7 @@ def plot_pairwise_algorithm_fronts(
 
     plt.tight_layout()
 
-    path = OUTPUT_DIR / "minecart_algorithm_fronts_pairs.png"
+    path = OUTPUT_DIR / f"minecart_algorithm_fronts_pairs{SFX}.png"
     plt.savefig(
         path,
         dpi=300,
@@ -477,7 +490,7 @@ def plot_reference_utility_gap(
 
     plt.tight_layout()
 
-    path = OUTPUT_DIR / "minecart_reference_utility_gap.png"
+    path = OUTPUT_DIR / f"minecart_reference_utility_gap{SFX}.png"
     plt.savefig(
         path,
         dpi=300,
@@ -495,11 +508,11 @@ def main():
 
     reference_front = np.array(env.unwrapped.pareto_front(gamma=GAMMA))
 
-    gpi_returns = load_algorithm_returns(GPI_FILE)
+    gpi_returns = load_algorithm_returns(algo_file("GPI-LS"))
 
-    envelope_returns = load_algorithm_returns(ENVELOPE_FILE)
+    envelope_returns = load_algorithm_returns(algo_file("Envelope"))
 
-    d3po_returns = load_algorithm_returns(D3PO_FILE)
+    d3po_returns = load_algorithm_returns(algo_file("D3PO"))
 
     gpi_front = get_front(gpi_returns)
 
