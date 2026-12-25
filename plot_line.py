@@ -14,7 +14,7 @@ DST_STEPS = np.array([1, 3, 5, 7, 8, 9, 13, 14, 17, 19])
 RESULTS_DIR = Path("results/deep-sea-treasure-v0")
 NOTE = "clean"  # input file: pref_line_<algo>_<NOTE>.csv
 # Where each method's CSV is read from: "" = results/deep-sea-treasure-v0/, otherwise that subfolder of it
-SUBFOLDER = {"D3PO": "", "GPI-LS": "", "Envelope": "softmax"}
+SUBFOLDER = {"D3PO": "", "GPI-LS": "", "Envelope": ""}
 ALGO_NAME = {
     "D3PO": "d3po",
     "GPI-LS": "gpi",
