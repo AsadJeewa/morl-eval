@@ -4,6 +4,8 @@ Evaluation framework for *Rethinking Evaluation in Preference-Conditioned MORL*,
 
 The repository includes 60 trained checkpoints: 45 for the main experiments (five runs per method/environment) and 15 for the supplementary Envelope softmax experiments. The saved preference-return CSVs allow metrics and figures to be reproduced without rerunning policy evaluations.
 
+**Evaluating your own MORL method?** Use [example_eval.py](example_eval.py) to integrate your trained policy and evaluate its preference responsiveness under a common evaluation protocol. See [Evaluating another method](#evaluating-another-method).
+
 ## Environments
 
 | Environment ID | Objectives | Discount factor | Reference front | HV reference point |
@@ -120,7 +122,7 @@ The main-paper preference-return CSVs use the suffix `clean` (Envelope argmax):
 python compute_metrics.py standard --algo=d3po --env_id=minecart-v0 --gamma=0.98 --exp_note=clean --cd_tol=0.02
 ```
 
-Use `envelope`, `gpi` or `d3po` for `--algo`. Match `--gamma` to the environment; the paper uses `--cd_tol=0.02` for Minecart's merged cardinality. Use `--exp_note=reproduce` to analyse newly evaluated runs.
+Use `envelope`, `gpi`, `d3po` or your own method name for `--algo`. Match `--gamma` to the environment; the paper uses `--cd_tol=0.02` for Minecart's merged cardinality. Use `--exp_note=reproduce` to analyse newly evaluated runs.
 
 | Subcommand | Description |
 |---|---|
@@ -169,7 +171,18 @@ Figures are saved under the corresponding environment directory in `results/`. T
 
 ## Evaluating another method
 
-Save its returns in the same preference-return CSV format using the shared evaluation preference set and matching discount factor. Run `compute_metrics.py` with its method name; update the plotting configuration to include it in comparative figures.
+The [example_eval.py](example_eval.py) script provides a template for evaluating custom preference-conditioned MORL policies.
+
+Replace `load_policy()` with your checkpoint loading and action-selection code. The supplied implementation uses random actions as a demonstration.
+
+```bash
+python example_eval.py --algo=my_method --env_id=deep-sea-treasure-v0 --seeds 1 2 3 4 5 --num_eval_weights=1000 --num_eval_episodes=100 --exp_note=example
+python compute_metrics.py standard --algo=my_method --env_id=deep-sea-treasure-v0 --gamma=0.99 --exp_note=example
+```
+
+Adjust the training seeds to match your checkpoints and use the corresponding environment and discount factor. The script saves preference-return CSVs compatible with the shared metric computation.
+
+Alternatively, generate CSVs directly using the specified format and shared preference set. Update the plotting configuration to include your method in comparative figures.
 
 ## Licence
 
