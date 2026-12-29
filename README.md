@@ -204,4 +204,4 @@ If you use this framework in your research, please cite our paper:
 
 ## Acknowledgements
 
-This research was supported in part by the [National Research Foundation (NRF) of South Africa](https://www.nrf.ac.za/). Computations were performed using the University of Cape Town's [High Performance Computing facilities](https://ucthpc.uct.ac.za/).
+This research was supported in part by the [National Research Foundation (NRF) of South Africa](https://www.nrf.ac.za/). Computations were performed using the University of Cape Town's [High Performance Computing facility](https://ucthpc.uct.ac.za/).
