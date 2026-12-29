@@ -192,9 +192,10 @@ See [LICENSE](LICENSE).
 
 ```bibtex
 @article{morleval,
-  title   = {Rethinking Evaluation in Preference-Conditioned {MORL}},
-  author  = {Anonymous},
-  journal = {arXiv preprint arXiv:XXXX.XXXXX},
-  year    = {2026}
+  title   = {Rethinking Evaluation in Preference-Conditioned Multi-Objective Reinforcement Learning},
+  author  = {Jeewa, Asad and Moodley, Deshendran and Shock, Jonathan},
+  journal = {arXiv preprint arXiv:2612.43053},
+  year    = {2026},
+  url     = {https://arxiv.org/abs/2612.43053}
 }
 ```
