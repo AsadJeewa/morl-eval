@@ -190,6 +190,8 @@ See [LICENSE](LICENSE).
 
 ## Citation
 
+If you use this framework in your research, please cite our paper:
+
 ```bibtex
 @article{morleval,
   title   = {Rethinking Evaluation in Preference-Conditioned Multi-Objective Reinforcement Learning},
@@ -199,3 +201,7 @@ See [LICENSE](LICENSE).
   url     = {https://arxiv.org/abs/2612.43053}
 }
 ```
+
+## Acknowledgements
+
+This research was supported in part by the [National Research Foundation (NRF) of South Africa](https://www.nrf.ac.za/). Computations were performed using the University of Cape Town's [High Performance Computing facilities](https://ucthpc.uct.ac.za/).
