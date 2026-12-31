@@ -86,11 +86,15 @@ def save_returns(path, algo, seed, weights, returns):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--env_id", choices=ENVIRONMENTS, default="deep-sea-treasure-v0")
+    parser.add_argument(
+        "--env_id", choices=ENVIRONMENTS, default="deep-sea-treasure-v0"
+    )
     parser.add_argument("--algo", default="example_random")
     seed_group = parser.add_mutually_exclusive_group()
     seed_group.add_argument("--seed", type=int, help="Training seed of one checkpoint")
-    seed_group.add_argument("--seeds", type=int, nargs="+", help="Training seeds of multiple checkpoints")
+    seed_group.add_argument(
+        "--seeds", type=int, nargs="+", help="Training seeds of multiple checkpoints"
+    )
     parser.add_argument("--eval_seed", type=int, default=None)
     parser.add_argument("--exp_note", default="example")
     parser.add_argument("--num_eval_weights", type=int, default=1000)
@@ -102,7 +106,11 @@ def main():
     if not all(re.fullmatch(r"[A-Za-z0-9_-]+", x) for x in (args.algo, args.exp_note)):
         parser.error("Use letters, numbers, underscores or hyphens in names.")
 
-    seeds = args.seeds if args.seeds is not None else [args.seed if args.seed is not None else 0]
+    seeds = (
+        args.seeds
+        if args.seeds is not None
+        else [args.seed if args.seed is not None else 0]
+    )
     if len(set(seeds)) != len(seeds):
         parser.error("Training seeds must be unique.")
 
@@ -115,13 +123,19 @@ def main():
     if path.exists():
         existing = pd.read_csv(path)
         if set(seeds) & set(existing["training_seed"]):
-            parser.error("A requested seed is already in this file. Use a new --exp_note or specify only unevaluated seeds.")
+            parser.error(
+                "A requested seed is already in this file. Use a new --exp_note or specify only unevaluated seeds."
+            )
         first_seed = existing["training_seed"].iloc[0]
         previous = existing.loc[
             existing["training_seed"] == first_seed, [f"w{i}" for i in range(dim)]
         ].to_numpy()
-        if previous.shape != weights.shape or not np.allclose(previous, weights, atol=1e-12, rtol=0):
-            parser.error("Existing results use different preferences. Use a new --exp_note.")
+        if previous.shape != weights.shape or not np.allclose(
+            previous, weights, atol=1e-12, rtol=0
+        ):
+            parser.error(
+                "Existing results use different preferences. Use a new --exp_note."
+            )
 
     for seed in seeds:
         print(f"Evaluating training seed {seed}")
