@@ -138,7 +138,9 @@ Use `envelope`, `gpi`, `d3po` or your own method name for `--algo`. Match `--gam
 | `random_leaf_hv` | FTN random-leaf and reference-mapping HV |
 | `merged_cd` | Cardinality after merging nearby non-dominated returns |
 
-The `standard` subcommand includes raw and normalised CS and LS, and per-objective OCO. The standalone `oco` subcommand requires the per-seed metrics CSV generated during evaluation.
+The evaluation scripts save raw CS and LS and unmerged cardinality. To reproduce the paper's reported metrics, use the `standard` subcommand, taking `CS_norm` and `LS_norm` and specifying `--cd_tol=0.02` for Minecart. This subcommand also reports per-objective OCO.
+
+The standalone `oco` subcommand requires the per-seed metrics CSV generated during evaluation.
 
 ## Reproducing the figures
 
