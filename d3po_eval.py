@@ -149,7 +149,7 @@ def main(
     num_eval_weights: int = 1000,
     num_eval_episodes: int = 100,
     exp_note: str = "default",
-    max_episode_steps: int = 1000,
+    max_episode_steps: int = None,
     mine_config: str = None,
     gamma: float = None,
     right_angled: bool = True,

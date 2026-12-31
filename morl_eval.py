@@ -79,22 +79,20 @@ def main(
     if mine_config and "minecart" in env_id.lower():
         kwargs["config"] = mine_config
 
-    if ref_point is not None:
+    if env_id == "minecart-v0":
+        gamma = 0.98
+    else:
+        gamma = 0.99
+
+    if ref_point is None:
+        ref_point = REFERENCE_POINTS[env_id]
+    elif isinstance(ref_point, str):
         import ast
 
-        ref_point = np.array(ast.literal_eval(ref_point))
-    elif env_id == "deep-sea-treasure-v0":
-        gamma = 0.99
-    elif env_id == "minecart-v0":
-        gamma = 0.98
-    elif env_id == "fruit-tree-v0":
-        gamma = 0.99
-    elif "mo-reacher" in env_id:
-        gamma = 0.99
-    else:
-        print("No ref point. Please use an existing environment")
-        exit()
-    ref_point = np.asarray(REFERENCE_POINTS[env_id], dtype=float)
+        ref_point = ast.literal_eval(ref_point)
+
+    ref_point = np.asarray(ref_point, dtype=float)
+
     env = mo_gym.make(env_id, **kwargs)
     env = MORecordEpisodeStatistics(env, gamma=gamma)
     if record_video:
